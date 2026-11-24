@@ -49,6 +49,34 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# 从 pubspec.yaml 读取版本号，作为 exe 文件属性的唯一来源。
+# pubspec.yaml 是 Dart 侧（「设置 → 关于」读 appBuildName）与 exe 属性的共同源头，
+# 解析失败时退回 Runner.rc 里的 VERSION_AS_STRING 兜底值，不阻断构建。
+set(_pubspec_file "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml")
+set(_version_pattern "version:[ \t]*([0-9]+)\\.([0-9]+)\\.([0-9]+)(-([0-9A-Za-z.]+))?(\\+([0-9]+))?")
+if(EXISTS "${_pubspec_file}")
+  file(READ "${_pubspec_file}" _pubspec_content)
+  string(REGEX MATCH "${_version_pattern}" _version_line "${_pubspec_content}")
+endif()
+if(NOT _version_line)
+  message(WARNING "未能从 pubspec.yaml 解析 version，exe 文件属性将使用 Runner.rc 的兜底值")
+else()
+  set(FLUTTER_VERSION_MAJOR "${CMAKE_MATCH_1}")
+  set(FLUTTER_VERSION_MINOR "${CMAKE_MATCH_2}")
+  set(FLUTTER_VERSION_PATCH "${CMAKE_MATCH_3}")
+  if(CMAKE_MATCH_5)
+    set(FLUTTER_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}-${CMAKE_MATCH_5}")
+  else()
+    set(FLUTTER_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
+  endif()
+  if(CMAKE_MATCH_7)
+    set(FLUTTER_VERSION_BUILD "${CMAKE_MATCH_7}")
+  else()
+    set(FLUTTER_VERSION_BUILD "0")
+  endif()
+  message(STATUS "AcgDiary version: ${FLUTTER_VERSION} (build ${FLUTTER_VERSION_BUILD}) 来自 pubspec.yaml")
+endif()
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
