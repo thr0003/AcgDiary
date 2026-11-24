@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>看番日记 · UI 参考图册</title>
+<style>
+:root{
+  --color-background-primary:#242428; --color-background-secondary:#1b1b1e; --color-background-tertiary:#2e2e33;
+  --color-text-primary:#ececf1; --color-text-secondary:#a8a8b3; --color-text-tertiary:#74747f;
+  --color-border-tertiary:rgba(255,255,255,.14); --color-border-secondary:rgba(255,255,255,.28);
+  --color-border-info:#5b9dff; --color-background-info:#12345e; --color-text-info:#8fc0ff;
+  --border-radius-md:8px; --border-radius-lg:12px; --font-sans:"Segoe UI","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--color-background-secondary);color:var(--color-text-primary);font-family:var(--font-sans);line-height:1.6}
+.wrap{max-width:1120px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:24px;font-weight:600;margin:0 0 6px}
+.lead{color:var(--color-text-secondary);font-size:13px;margin:0 0 28px}
+.toc{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:40px}
+.toc-item{display:block;padding:12px 16px;background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);color:var(--color-text-primary);text-decoration:none;font-size:14px}
+.toc-item:hover{border-color:var(--color-border-info)}
+.toc-item span{display:block;color:var(--color-text-tertiary);font-size:11px;margin-top:2px}
+.fig-card{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:24px;margin-bottom:24px;scroll-margin-top:16px}
+.fig-head h2{font-size:17px;font-weight:600;margin:0 0 4px}
+.fig-head p{font-size:12px;color:var(--color-text-tertiary);margin:0 0 20px}
+.fig-stage{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:18px;overflow-x:auto}
+.back{display:inline-block;margin-top:16px;color:var(--color-text-info);font-size:12px;text-decoration:none}
+.note{font-size:12px;color:var(--color-text-tertiary);border-left:3px solid var(--color-border-info);padding-left:12px;margin:0 0 32px}
+@media(max-width:760px){.toc{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap" id="top">
+<h1>看番日记 · UI 参考图册</h1>
+<p class="lead">对应《雏形规格.md》v1.3 · 这些是开工时的界面参考图，最终以规格文档文字描述为准。</p>
+<p class="note">说明：只收录最终定稿的图。被后续版本取代的中间稿（旧命名、旧状态顺序、旧工具栏、无日历版日记页等）未收录。番剧页封面墙 / 列表两图的工具栏若与最新不一致，以「排序与视图下拉」图为准：搜索 → 最近修改 ▾ → 视图 ▾。</p>
+<div class="toc"><a class="toc-item" href="#sec01">导航壳与四 tab 命名 <span>目标布局 · 规格 v0.7 第 9 节</span></a>
+<a class="toc-item" href="#sec02">番剧页 · 封面墙视图 <span>最终布局 · 规格 v1.0 第 9 节</span></a>
+<a class="toc-item" href="#sec03">番剧页 · 列表视图 <span>最终布局 · 规格 v1.0 第 9 节</span></a>
+<a class="toc-item" href="#sec04">番剧页 · 详细信息视图 <span>最终布局 · 规格 v1.0 第 9 节</span></a>
+<a class="toc-item" href="#sec05">番剧页 · 排序与视图下拉 <span>最终布局 · 规格 v1.0 第 9 节</span></a>
+<a class="toc-item" href="#sec06">番剧详情页 <span>布局参考 · 规格 v1.0 第 9 节</span></a>
+<a class="toc-item" href="#sec07">日记页 · 吸顶日历分栏 <span>最终布局 · 规格 v1.2 第 9 节</span></a>
+<a class="toc-item" href="#sec08">日记编辑页与导入交互 <span>布局参考 · 规格 v1.2 第 9 节</span></a>
+<a class="toc-item" href="#sec09">设置页 · 双栏结构 <span>最终布局 · 规格 v1.3 第 9 节</span></a>
+<a class="toc-item" href="#sec10">核心数据结构 <span>模型参考 · 规格 v1.3 第 4 节</span></a>
+<a class="toc-item" href="#sec11">入库数据流转 <span>模型参考 · 规格 v1.3 第 5 节</span></a></div>
+<section id="sec01" class="fig-card"><div class="fig-head"><h2>导航壳与四 tab 命名</h2><p>目标布局 · 规格 v0.7 第 9 节</p></div><div class="fig-stage"><div style="font-family: var(--font-sans); color: var(--color-text-primary);">
+<h2 class="fig01-sr-only">导航栏四项依次为日记、番剧、时间表、设置，默认打开日记页</h2>
+<div style="display: flex; gap: 16px; flex-wrap: wrap;">
+<div style="flex: 1; min-width: 260px; background: var(--color-background-secondary); border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); padding: 14px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0 0 12px;">桌面端 NavigationRail（自上而下）</p>
+<div style="display: flex; gap: 10px;">
+<div style="width: 72px; background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 10px;">
+<div style="width: 30px; height: 30px; border-radius: 50%; background: var(--color-background-info); display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--color-text-info);">⌕</div>
+<div style="font-size: 11px; padding: 5px 0; color: var(--color-text-info); background: var(--color-background-info); border-radius: 8px; width: 48px; text-align: center;">日记</div>
+<div style="font-size: 11px; color: var(--color-text-secondary);">番剧</div>
+<div style="font-size: 11px; color: var(--color-text-secondary);">时间表</div>
+<div style="font-size: 11px; color: var(--color-text-secondary);">设置</div>
+</div>
+<div style="flex: 1; background: var(--color-background-primary); border-radius: 10px 4px 4px 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px;">
+<p style="font-size: 12px; color: var(--color-text-secondary); margin: 0;">默认打开内容区</p>
+</div>
+</div>
+</div>
+<div style="flex: 1; min-width: 260px; background: var(--color-background-secondary); border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); padding: 14px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0 0 12px;">手机端 NavigationBar（自左而右）</p>
+<div style="height: 54px; background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); display: flex; align-items: center; justify-content: space-around;">
+<span style="font-size: 11px; padding: 5px 10px; color: var(--color-text-info); background: var(--color-background-info); border-radius: 12px;">日记</span>
+<span style="font-size: 11px; color: var(--color-text-secondary);">番剧</span>
+<span style="font-size: 11px; color: var(--color-text-secondary);">时间表</span>
+<span style="font-size: 11px; color: var(--color-text-secondary);">设置</span>
+</div>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 12px 0 0;">默认打开页 = 日记</p>
+</div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec02" class="fig-card"><div class="fig-head"><h2>番剧页 · 封面墙视图</h2><p>最终布局 · 规格 v1.0 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig02-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig02-kf-tab{padding:8px 2px;font-size:13px;color:var(--color-text-secondary);white-space:nowrap;border-bottom:2px solid transparent}
+.fig02-kf-tab.fig02-on{color:var(--color-text-primary);font-weight:500;border-bottom-color:var(--color-border-info)}
+.fig02-kf-post{aspect-ratio:3/4;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:10px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.fig02-kf-name{font-size:12px;font-weight:500;color:var(--color-text-primary);line-height:1.4}
+</style>
+<h2 class="fig02-sr-only">番剧页布局，状态分类顺序为在看、想看、看过、新番预备、全部</h2>
+<div style="background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1rem 1.25rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+    <span style="font-size:15px;font-weight:500;color:var(--color-text-primary);">番剧</span>
+    <span style="font-size:12px;padding:5px 12px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);">同步</span>
+  </div>
+  <div style="display:flex;gap:20px;border-bottom:0.5px solid var(--color-border-tertiary);overflow-x:auto;">
+    <span class="fig02-kf-tab fig02-on">在看</span>
+    <span class="fig02-kf-tab">想看</span>
+    <span class="fig02-kf-tab">看过</span>
+    <span class="fig02-kf-tab">新番预备</span>
+    <span class="fig02-kf-tab">全部</span>
+  </div>
+  <div style="display:flex;gap:8px;margin:14px 0;">
+    <div style="flex:1;font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-tertiary);">搜索番剧</div>
+    <div style="font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);">最近更新 ▾</div>
+    <div style="display:flex;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);overflow:hidden;">
+      <span style="font-size:12px;padding:7px 9px;background:var(--color-background-secondary);color:var(--color-text-primary);">▦</span>
+      <span style="font-size:12px;padding:7px 9px;color:var(--color-text-secondary);">☰</span>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">
+    <div class="fig02-kf-post" style="background:var(--color-background-info);"><span style="font-size:11px;color:var(--color-text-info);">在看</span><span class="fig02-kf-name">葬送的芙莉莲</span></div>
+    <div class="fig02-kf-post" style="background:var(--color-background-success);"><span style="font-size:11px;color:var(--color-text-success);">在看</span><span class="fig02-kf-name">药屋少女的呢喃</span></div>
+    <div class="fig02-kf-post" style="background:var(--color-background-warning);"><span style="font-size:11px;color:var(--color-text-warning);">在看</span><span class="fig02-kf-name">蓝色监狱</span></div>
+    <div class="fig02-kf-post" style="background:var(--color-background-secondary);"><span style="font-size:11px;color:var(--color-text-secondary);">在看</span><span class="fig02-kf-name">间谍过家家</span></div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+    <span style="width:34px;height:34px;border-radius:50%;background:var(--color-background-info);color:var(--color-text-info);display:flex;align-items:center;justify-content:center;font-size:18px;">+</span>
+  </div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec03" class="fig-card"><div class="fig-head"><h2>番剧页 · 列表视图</h2><p>最终布局 · 规格 v1.0 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig03-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig03-kf-tab{padding:8px 2px;font-size:13px;color:var(--color-text-secondary);white-space:nowrap;border-bottom:2px solid transparent}
+.fig03-kf-tab.fig03-on{color:var(--color-text-primary);font-weight:500;border-bottom-color:var(--color-border-info)}
+.fig03-kf-tile{display:flex;gap:12px;padding:12px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);background:var(--color-background-primary)}
+.fig03-kf-cover{width:56px;height:84px;flex-shrink:0;border-radius:8px;display:flex;align-items:flex-end;padding:6px}
+.fig03-kf-status{font-size:11px;padding:5px 10px;border-radius:14px;background:var(--color-background-info);color:var(--color-text-info);display:inline-flex;align-items:center;gap:4px}
+</style>
+<h2 class="fig03-sr-only">番剧页列表模式，每行显示封面缩略图、标题、年份评分和状态按钮，宽屏两列排布</h2>
+<div style="background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1rem 1.25rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+    <span style="font-size:15px;font-weight:500;color:var(--color-text-primary);">番剧</span>
+    <span style="font-size:12px;padding:5px 12px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);">同步</span>
+  </div>
+  <div style="display:flex;gap:20px;border-bottom:0.5px solid var(--color-border-tertiary);overflow-x:auto;">
+    <span class="fig03-kf-tab fig03-on">在看</span>
+    <span class="fig03-kf-tab">想看</span>
+    <span class="fig03-kf-tab">看过</span>
+    <span class="fig03-kf-tab">新番预备</span>
+    <span class="fig03-kf-tab">全部</span>
+  </div>
+  <div style="display:flex;gap:8px;margin:14px 0;">
+    <div style="flex:1;font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-tertiary);">搜索番剧</div>
+    <div style="font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);">最近更新 ▾</div>
+    <div style="display:flex;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);overflow:hidden;">
+      <span style="font-size:12px;padding:7px 9px;background:var(--color-background-secondary);color:var(--color-text-secondary);">▦</span>
+      <span style="font-size:12px;padding:7px 9px;background:var(--color-background-info);color:var(--color-text-info);">☰</span>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+    <div class="fig03-kf-tile">
+      <div class="fig03-kf-cover" style="background:var(--color-background-info);"><span style="font-size:11px;color:var(--color-text-info);">封面</span></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);line-height:1.35;">葬送的芙莉莲</div>
+        <div style="font-size:11px;color:var(--color-text-secondary);">2023 年 · 9.1 分</div>
+        <div class="fig03-kf-status">在看 ▾</div>
+      </div>
+    </div>
+    <div class="fig03-kf-tile">
+      <div class="fig03-kf-cover" style="background:var(--color-background-success);"><span style="font-size:11px;color:var(--color-text-success);">封面</span></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);line-height:1.35;">药屋少女的呢喃</div>
+        <div style="font-size:11px;color:var(--color-text-secondary);">2023 年 · 8.7 分</div>
+        <div class="fig03-kf-status">在看 ▾</div>
+      </div>
+    </div>
+    <div class="fig03-kf-tile">
+      <div class="fig03-kf-cover" style="background:var(--color-background-warning);"><span style="font-size:11px;color:var(--color-text-warning);">封面</span></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);line-height:1.35;">蓝色监狱</div>
+        <div style="font-size:11px;color:var(--color-text-secondary);">2022 年 · 7.9 分</div>
+        <div class="fig03-kf-status">在看 ▾</div>
+      </div>
+    </div>
+    <div class="fig03-kf-tile">
+      <div class="fig03-kf-cover" style="background:var(--color-background-secondary);"><span style="font-size:11px;color:var(--color-text-secondary);">封面</span></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);line-height:1.35;">间谍过家家</div>
+        <div style="font-size:11px;color:var(--color-text-secondary);">2022 年 · 8.5 分</div>
+        <div class="fig03-kf-status">在看 ▾</div>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+    <span style="width:34px;height:34px;border-radius:50%;background:var(--color-background-info);color:var(--color-text-info);display:flex;align-items:center;justify-content:center;font-size:18px;">+</span>
+  </div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec04" class="fig-card"><div class="fig-head"><h2>番剧页 · 详细信息视图</h2><p>最终布局 · 规格 v1.0 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig04-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig04-dv-tab{padding:8px 2px;font-size:13px;color:var(--color-text-secondary);white-space:nowrap;border-bottom:2px solid transparent}
+.fig04-dv-tab.fig04-on{color:var(--color-text-primary);font-weight:500;border-bottom-color:var(--color-border-info)}
+.fig04-dv-row{display:grid;grid-template-columns:44px minmax(140px,1fr) 92px 72px 72px;gap:12px;align-items:center;padding:9px 0;border-bottom:0.5px solid var(--color-border-tertiary)}
+.fig04-dv-head{font-size:11px;color:var(--color-text-tertiary);padding-bottom:6px}
+.fig04-dv-cell{font-size:12px;color:var(--color-text-secondary)}
+.fig04-dv-name{font-size:12px;font-weight:500;color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fig04-dv-cover{width:44px;height:60px;border-radius:6px}
+.fig04-dd-btn{font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);white-space:nowrap}
+</style>
+<h2 class="fig04-sr-only">修订后的详细信息视图：工具栏含搜索、排序下拉、视图下拉；表格列改为封面（表头眼睛图标可隐藏）、标题、放送季度、开始看、看完</h2>
+<div style="background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1rem 1.25rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+    <span style="font-size:15px;font-weight:500;color:var(--color-text-primary);">番剧</span>
+    <span style="font-size:12px;padding:5px 12px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);">同步</span>
+  </div>
+  <div style="display:flex;gap:20px;border-bottom:0.5px solid var(--color-border-tertiary);overflow-x:auto;">
+    <span class="fig04-dv-tab fig04-on">在看</span>
+    <span class="fig04-dv-tab">想看</span>
+    <span class="fig04-dv-tab">看过</span>
+    <span class="fig04-dv-tab">新番预备</span>
+    <span class="fig04-dv-tab">全部</span>
+  </div>
+  <div style="display:flex;gap:8px;margin:14px 0;">
+    <div style="flex:1;font-size:12px;padding:7px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-tertiary);">搜索番剧</div>
+    <div class="fig04-dd-btn">最近修改 ▾</div>
+    <div class="fig04-dd-btn" style="border-color:var(--color-border-info);color:var(--color-text-info);">☰ 详细信息 ▾</div>
+  </div>
+  <div class="fig04-dv-row fig04-dv-head">
+    <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0.5px solid var(--color-border-tertiary);border-radius:6px;" title="点击隐藏封面图">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+    </span>
+    <span>标题</span><span>放送</span><span>开始看</span><span>看完</span>
+  </div>
+  <div class="fig04-dv-row">
+    <div class="fig04-dv-cover" style="background:var(--color-background-info);"></div>
+    <span class="fig04-dv-name">葬送的芙莉莲</span><span class="fig04-dv-cell">2023年10月</span><span class="fig04-dv-cell">10-08</span><span class="fig04-dv-cell">12-30</span>
+  </div>
+  <div class="fig04-dv-row">
+    <div class="fig04-dv-cover" style="background:var(--color-background-success);"></div>
+    <span class="fig04-dv-name">药屋少女的呢喃</span><span class="fig04-dv-cell">2023年4月</span><span class="fig04-dv-cell">04-15</span><span class="fig04-dv-cell">06-28</span>
+  </div>
+  <div class="fig04-dv-row">
+    <div class="fig04-dv-cover" style="background:var(--color-background-warning);"></div>
+    <span class="fig04-dv-name">蓝色监狱</span><span class="fig04-dv-cell">2022年10月</span><span class="fig04-dv-cell">10-02</span><span class="fig04-dv-cell">12-25</span>
+  </div>
+  <div class="fig04-dv-row">
+    <div class="fig04-dv-cover" style="background:var(--color-background-secondary);"></div>
+    <span class="fig04-dv-name">间谍过家家</span><span class="fig04-dv-cell">2022年4月</span><span class="fig04-dv-cell">04-09</span><span class="fig04-dv-cell">06-18</span>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+    <span style="width:34px;height:34px;border-radius:50%;background:var(--color-background-info);color:var(--color-text-info);display:flex;align-items:center;justify-content:center;font-size:18px;">+</span>
+  </div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec05" class="fig-card"><div class="fig-head"><h2>番剧页 · 排序与视图下拉</h2><p>最终布局 · 规格 v1.0 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig05-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig05-mi{display:flex;align-items:center;gap:10px;padding:9px 12px;font-size:13px;color:var(--color-text-secondary);border-radius:8px}
+.fig05-mi.fig05-on{color:var(--color-text-primary);font-weight:500}
+.fig05-dot{width:6px;height:6px;border-radius:50%;background:var(--color-text-info);flex-shrink:0}
+.fig05-dot.fig05-off{background:transparent}
+.fig05-sep{height:0.5px;background:var(--color-border-tertiary);margin:4px 6px}
+</style>
+<h2 class="fig05-sr-only">排序下拉与视图下拉展开：排序含最近修改、放送、开看日期、看完日期；视图含封面墙、列表、详细信息</h2>
+<div style="display:flex;gap:24px;align-items:flex-start;">
+  <div style="flex:1;">
+    <div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:8px;padding-left:12px;">排序 ▾</div>
+    <div style="background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:6px;">
+      <div class="fig05-mi fig05-on"><span class="fig05-dot"></span>最近修改</div>
+      <div class="fig05-mi"><span class="fig05-dot fig05-off"></span>放送</div>
+      <div class="fig05-mi"><span class="fig05-dot fig05-off"></span>开看日期</div>
+      <div class="fig05-mi"><span class="fig05-dot fig05-off"></span>看完日期</div>
+    </div>
+    <div style="font-size:11px;color:var(--color-text-tertiary);margin-top:8px;padding-left:12px;line-height:1.5;">最近修改 = 只算状态（在看/看过/想看…）变更时间</div>
+  </div>
+  <div style="flex:1;">
+    <div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:8px;padding-left:12px;">☰ 视图 ▾</div>
+    <div style="background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:6px;">
+      <div class="fig05-mi"><span class="fig05-dot fig05-off"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>封面墙</div>
+      <div class="fig05-mi"><span class="fig05-dot fig05-off"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>列表</div>
+      <div class="fig05-mi fig05-on"><span class="fig05-dot"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>详细信息</div>
+    </div>
+    <div style="font-size:11px;color:var(--color-text-tertiary);margin-top:8px;padding-left:12px;line-height:1.5;">图标样式参考你给的截图（列表样式 ☰）</div>
+  </div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec06" class="fig-card"><div class="fig-head"><h2>番剧详情页</h2><p>布局参考 · 规格 v1.0 第 9 节</p></div><div class="fig-stage"><div style="font-family: var(--font-sans); color: var(--color-text-primary);">
+<h2 class="fig06-sr-only">番剧详情页布局：上半部为抓取的客观信息，下半部为用户填写的主观信息与日记入口</h2>
+<div style="background: var(--color-background-secondary); border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); padding: 14px;">
+<div style="display: flex; gap: 14px; margin-bottom: 14px;">
+<div style="width: 92px; height: 128px; background: var(--color-background-tertiary); border-radius: 8px; flex-shrink: 0;"></div>
+<div style="flex: 1;">
+<p style="font-size: 14px; font-weight: 500; margin: 0 0 4px;">葬送的芙莉莲</p>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 0 0 8px;">葬送のフリーレン · Frieren</p>
+<p style="font-size: 11px; margin: 0;">评分 9.2 · 排名 #12 · 2023-10-03 放送</p>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 6px 0 0;">简介、标签、制作人员…（照搬 Kazumi 详情页）</p>
+</div>
+</div>
+<div style="background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px; margin-bottom: 10px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0 0 10px;">主观信息</p>
+<div style="display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap;">
+<span style="font-size: 11px; padding: 4px 10px; border-radius: 14px; background: var(--color-background-info); color: var(--color-text-info);">看过</span>
+<span style="font-size: 11px; padding: 4px 10px; border: 0.5px solid var(--color-border-tertiary); border-radius: 14px; color: var(--color-text-secondary);">新番预备</span>
+<span style="font-size: 11px; padding: 4px 10px; border: 0.5px solid var(--color-border-tertiary); border-radius: 14px; color: var(--color-text-secondary);">在看</span>
+<span style="font-size: 11px; padding: 4px 10px; border: 0.5px solid var(--color-border-tertiary); border-radius: 14px; color: var(--color-text-secondary);">想看</span>
+</div>
+<div style="display: flex; gap: 12px; font-size: 11px; color: var(--color-text-secondary);">
+<span>开始看：2024-01-15</span><span>看完：2024-02-20</span>
+</div>
+</div>
+<div style="background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px; margin-bottom: 10px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0 0 6px;">回忆 <span style="font-size: 11px; color: var(--color-text-secondary); font-weight: 400;">长文本 · 可编辑</span></p>
+<div style="height: 40px; background: var(--color-background-tertiary); border-radius: 6px;"></div>
+</div>
+<div style="background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px; margin-bottom: 10px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0 0 6px;">简评 <span style="font-size: 11px; color: var(--color-text-secondary); font-weight: 400;">短文本 · 可编辑</span></p>
+<div style="height: 26px; background: var(--color-background-tertiary); border-radius: 6px;"></div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center;">
+<span style="font-size: 11px; color: var(--color-text-secondary);">相关日记 3 篇</span>
+<span style="font-size: 11px; padding: 6px 12px; border: 0.5px solid var(--color-border-secondary); border-radius: 14px;">写日记（可导入回忆/简评）</span>
+</div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec07" class="fig-card"><div class="fig-head"><h2>日记页 · 吸顶日历分栏</h2><p>最终布局 · 规格 v1.2 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig07-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig07-cal-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;height:26px;gap:1px}
+.fig07-cal-num{font-size:11px;color:var(--color-text-secondary);width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.fig07-cal-num.fig07-on{background:var(--color-background-info);color:var(--color-text-info);font-weight:500}
+.fig07-cal-dot{width:3px;height:3px;border-radius:50%;background:var(--color-text-info)}
+.fig07-cal-dot.fig07-off{background:transparent}
+.fig07-opt{font-size:11px;padding:5px 9px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);white-space:nowrap}
+.fig07-dc-card{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 14px;margin-bottom:8px;}
+.fig07-dc-card.fig07-focus{border-color:var(--color-border-info);}
+.fig07-dc-title{font-size:13px;font-weight:500;color:var(--color-text-primary);}
+.fig07-dc-date{font-size:11px;color:var(--color-text-tertiary);white-space:nowrap;}
+.fig07-dc-body{font-size:12px;color:var(--color-text-secondary);line-height:1.5;}
+</style>
+<h2 class="fig07-sr-only">日记页：吸顶行左侧小日历右侧年份月份排序选项，下方是日记卡片列表主体，默认按日期排序</h2>
+<div style="background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1rem 1.25rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+    <span style="font-size:15px;font-weight:500;color:var(--color-text-primary);">日记</span>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--color-text-secondary);"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16" y2="16"/></svg>
+  </div>
+  <div style="background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 14px;margin-bottom:14px;">
+    <div style="display:flex;gap:16px;">
+      <div style="width:224px;flex-shrink:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <span style="font-size:12px;color:var(--color-text-secondary);">‹</span>
+          <span style="font-size:12px;font-weight:500;color:var(--color-text-primary);">2026年11月</span>
+          <span style="font-size:12px;color:var(--color-text-secondary);">›</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:11px;color:var(--color-text-tertiary);">
+          <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(7,1fr);row-gap:1px;">
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">1</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">2</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">3</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">4</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">5</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">6</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">7</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">8</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">9</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">10</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">11</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">12</span><span class="fig07-cal-dot"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">13</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">14</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">15</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">16</span><span class="fig07-cal-dot"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">17</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">18</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">19</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num fig07-on">20</span><span class="fig07-cal-dot"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">21</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">22</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">23</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">24</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">25</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">26</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">27</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">28</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">29</span><span class="fig07-cal-dot fig07-off"></span></div>
+          <div class="fig07-cal-cell"><span class="fig07-cal-num">30</span><span class="fig07-cal-dot fig07-off"></span></div>
+        </div>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:10px;padding-top:4px;">
+        <div style="display:flex;gap:8px;"><span class="fig07-opt">2026年 ▾</span><span class="fig07-opt">11月 ▾</span></div>
+        <div><span class="fig07-opt">按日期 ▾</span></div>
+        <div style="font-size:11px;color:var(--color-text-tertiary);line-height:1.5;">年份/月份快速跳转 · 排序默认按日期</div>
+        <div style="font-size:11px;color:var(--color-text-tertiary);line-height:1.5;">下方滑动时此行固定；列表跳月时日历同步翻页</div>
+      </div>
+    </div>
+  </div>
+  <div style="font-size:11px;font-weight:500;color:var(--color-text-tertiary);margin-bottom:8px;">2026年11月 · 11月20日</div>
+  <div class="fig07-dc-card fig07-focus">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px;">
+      <span class="fig07-dc-title">看完最后一集，心里空落落的</span><span class="fig07-dc-date">11月20日</span>
+    </div>
+    <div class="fig07-dc-body">芙莉莲的旅程结束了。慢热的节奏，最后一集却让人猝不及防，看完在沙发上坐了很久……</div>
+  </div>
+  <div class="fig07-dc-card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px;">
+      <span class="fig07-dc-title">周末补番：间谍过家家</span><span class="fig07-dc-date">11月16日</span>
+    </div>
+    <div class="fig07-dc-body">阿尼亚实在太可爱了，一口气补完了第一季。</div>
+  </div>
+  <div class="fig07-dc-card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px;">
+      <span class="fig07-dc-title">关于追番的一点想法</span><span class="fig07-dc-date">11月12日</span>
+    </div>
+    <div class="fig07-dc-body">发现自己越来越倾向补完再写感想，追新番的动力好像变少了。</div>
+  </div>
+  <div class="fig07-dc-card" style="margin-bottom:0;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px;">
+      <span class="fig07-dc-title">十月新番观察</span><span class="fig07-dc-date">10月28日</span>
+    </div>
+    <div class="fig07-dc-body">这个季度追了四部，药屋少女意外地好看。</div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+    <span style="width:36px;height:36px;border-radius:50%;background:var(--color-background-info);color:var(--color-text-info);display:flex;align-items:center;justify-content:center;font-size:19px;">+</span>
+  </div>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec08" class="fig-card"><div class="fig-head"><h2>日记编辑页与导入交互</h2><p>布局参考 · 规格 v1.2 第 9 节</p></div><div class="fig-stage"><div style="font-family: var(--font-sans); color: var(--color-text-primary);">
+<h2 class="fig08-sr-only">日记编辑页：标题、日期、正文，以及从关联番剧导入回忆或简评的按钮</h2>
+<div style="background: var(--color-background-secondary); border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); padding: 14px; max-width: 480px;">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+<p style="font-size: 15px; font-weight: 500; margin: 0;">写日记</p>
+<span style="font-size: 11px; padding: 4px 12px; border: 0.5px solid var(--color-border-secondary); border-radius: 14px;">保存</span>
+</div>
+<div style="background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px; margin-bottom: 10px;">
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 0 0 4px;">标题</p>
+<div style="height: 26px; background: var(--color-background-tertiary); border-radius: 6px;"></div>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 10px 0 4px;">日期</p>
+<div style="height: 26px; background: var(--color-background-tertiary); border-radius: 6px; width: 140px;"></div>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 10px 0 4px;">关联番剧（可选）</p>
+<div style="height: 26px; background: var(--color-background-tertiary); border-radius: 6px;"></div>
+</div>
+<div style="background: var(--color-background-primary); border-radius: 10px; border: 0.5px solid var(--color-border-tertiary); padding: 12px; margin-bottom: 10px;">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+<p style="font-size: 13px; font-weight: 500; margin: 0;">正文</p>
+<div style="display: flex; gap: 6px;">
+<span style="font-size: 11px; padding: 3px 8px; border: 0.5px solid var(--color-border-secondary); border-radius: 12px;">+ 导入回忆</span>
+<span style="font-size: 11px; padding: 3px 8px; border: 0.5px solid var(--color-border-secondary); border-radius: 12px;">+ 导入简评</span>
+</div>
+</div>
+<div style="height: 90px; background: var(--color-background-tertiary); border-radius: 6px;"></div>
+</div>
+<p style="font-size: 11px; color: var(--color-text-secondary); margin: 0;">导入 = 把该番的回忆/简评文本复制到正文末尾，改日记不影响档案</p>
+</div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec09" class="fig-card"><div class="fig-head"><h2>设置页 · 双栏结构</h2><p>最终布局 · 规格 v1.3 第 9 节</p></div><div class="fig-stage"><div style="max-width: 660px; font-family: var(--font-sans);">
+<style>
+.fig09-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.fig09-nav{font-size:12px;color:var(--color-text-secondary);padding:8px 10px;border-radius:14px;display:flex;align-items:center;gap:9px;}
+.fig09-nav.fig09-on{background:var(--color-background-info);color:var(--color-text-info);font-weight:500}
+.fig09-grp{font-size:11px;color:var(--color-text-tertiary);padding:12px 10px 4px;}
+.fig09-fld{font-size:12px;padding:8px 10px;border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);color:var(--color-text-tertiary);background:var(--color-background-primary);}
+.fig09-btn{font-size:12px;padding:7px 12px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);color:var(--color-text-secondary);}
+.fig09-btn.fig09-pri{border-color:var(--color-border-info);color:var(--color-text-info);}
+.fig09-ico{width:14px;height:14px;border-radius:4px;background:var(--color-background-secondary);flex-shrink:0;}
+</style>
+<h2 class="fig09-sr-only">设置页参考图：宽屏左侧分类栏（外观界面数据源同步授权导入导出存储关于），右侧为同步备份设置内容</h2>
+<div style="display:flex;background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);overflow:hidden;min-height:400px;">
+  <div style="width:190px;flex-shrink:0;border-right:0.5px solid var(--color-border-tertiary);padding:12px 8px;">
+    <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);padding:4px 10px 8px;">设置</div>
+    <div class="fig09-grp">应用</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>外观设置</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>界面设置</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>数据源</div>
+    <div class="fig09-grp">数据</div>
+    <div class="fig09-nav fig09-on"><span class="fig09-ico" style="background:var(--color-text-info);"></span>同步备份</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>Bangumi 授权</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>导入导出</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>存储与日志</div>
+    <div class="fig09-grp">其他</div>
+    <div class="fig09-nav"><span class="fig09-ico"></span>关于</div>
+  </div>
+  <div style="flex:1;padding:18px 20px;">
+    <div style="font-size:15px;font-weight:500;color:var(--color-text-primary);margin-bottom:4px;">同步备份</div>
+    <div style="font-size:11px;color:var(--color-text-tertiary);margin-bottom:18px;">WebDAV 跨设备同步档案与日记</div>
+    <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:6px;">服务器地址</div>
+    <div class="fig09-fld" style="margin-bottom:14px;">https://dav.example.com/</div>
+    <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:6px;">用户名</div>
+    <div class="fig09-fld" style="margin-bottom:14px;">username</div>
+    <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:6px;">密码</div>
+    <div class="fig09-fld" style="margin-bottom:18px;">••••••••</div>
+    <div style="display:flex;gap:8px;">
+      <span class="fig09-btn">测试连接</span>
+      <span class="fig09-btn fig09-pri">立即同步</span>
+    </div>
+    <div style="font-size:11px;color:var(--color-text-tertiary);line-height:1.6;margin-top:20px;border-top:0.5px solid var(--color-border-tertiary);padding-top:12px;">启动时自动拉取一次 · 冲突按后修改胜出<br>宽屏左栏固定，窄屏折叠为单栏列表</div>
+  </div>
+</div></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec10" class="fig-card"><div class="fig-head"><h2>核心数据结构</h2><p>模型参考 · 规格 v1.3 第 4 节</p></div><div class="fig-stage"><svg role="img" width="100%" viewBox="0 0 680 320" xmlns="http://www.w3.org/2000/svg">
+<title>看番日记核心数据结构</title>
+<desc>一部番剧记录由 Bangumi 抓取的客观信息、用户填的主观信息和多篇日记三部分组成。</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<text x="40" y="40" font-family="var(--font-sans)" font-size="12" fill="var(--color-text-secondary)">AnimeEntry · 以 Bangumi subject id 为主键</text>
+<rect x="40" y="56" width="600" height="244" rx="22" fill="#2C2C2A" stroke="#888780" stroke-width="0.5"/>
+<rect x="60" y="76" width="560" height="64" rx="10" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="82" y="100" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="#E6F1FB" dominant-baseline="central">客观信息 · Bangumi API / 镜像站（只读缓存）</text>
+<text x="82" y="122" font-family="var(--font-sans)" font-size="12" fill="#B5D4F4" dominant-baseline="central">标题 · 封面 · 放送日期 · 评分/人数/分布/排名 · 简介 · 标签</text>
+<rect x="60" y="152" width="560" height="64" rx="10" fill="#633806" stroke="#EF9F27" stroke-width="0.5"/>
+<text x="82" y="176" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="#FAEEDA" dominant-baseline="central">主观信息 · 用户填写</text>
+<text x="82" y="198" font-family="var(--font-sans)" font-size="12" fill="#FAC775" dominant-baseline="central">状态(想看/预备/在看/看过) · 开始/完成日期 · 回忆长文本</text>
+<rect x="60" y="228" width="560" height="52" rx="10" fill="#412402" stroke="#BA7517" stroke-width="0.5"/>
+<text x="82" y="246" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="#FAEEDA" dominant-baseline="central">日记 · 一对多</text>
+<text x="82" y="266" font-family="var(--font-sans)" font-size="12" fill="#FAC775" dominant-baseline="central">按日期多篇 · 可关联番剧也可独立 · 标题/正文/时间</text>
+</svg></div><a class="back" href="#top">↑ 返回目录</a></section>
+<section id="sec11" class="fig-card"><div class="fig-head"><h2>入库数据流转</h2><p>模型参考 · 规格 v1.3 第 5 节</p></div><div class="fig-stage"><svg role="img" width="100%" viewBox="0 0 680 400" xmlns="http://www.w3.org/2000/svg">
+<title>看番日记数据流转雏形</title>
+<desc>三种入库方式汇入番剧档案库，档案含客观信息、主观信息、回忆和简评；写日记时可关联番剧并可选导入回忆与简评。</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<text x="40" y="32" font-family="var(--font-sans)" font-size="12" fill="var(--color-text-secondary)">三种入库方式</text>
+<rect x="40" y="44" width="180" height="52" rx="10" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="130" y="64" font-family="var(--font-sans)" font-size="13" font-weight="500" fill="#E6F1FB" text-anchor="middle" dominant-baseline="central">搜索番剧添加</text>
+<text x="130" y="82" font-family="var(--font-sans)" font-size="12" fill="#B5D4F4" text-anchor="middle" dominant-baseline="central">Bangumi 镜像搜索</text>
+<rect x="250" y="44" width="180" height="52" rx="10" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="340" y="64" font-family="var(--font-sans)" font-size="13" font-weight="500" fill="#E6F1FB" text-anchor="middle" dominant-baseline="central">从 Bangumi 导入</text>
+<text x="340" y="82" font-family="var(--font-sans)" font-size="12" fill="#B5D4F4" text-anchor="middle" dominant-baseline="central">同步账号收藏</text>
+<rect x="460" y="44" width="180" height="52" rx="10" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="550" y="64" font-family="var(--font-sans)" font-size="13" font-weight="500" fill="#E6F1FB" text-anchor="middle" dominant-baseline="central">导入本地数据</text>
+<text x="550" y="82" font-family="var(--font-sans)" font-size="12" fill="#B5D4F4" text-anchor="middle" dominant-baseline="central">程序自定义格式</text>
+<path d="M130 96 L130 118 L340 118 L340 146" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M340 96 L340 146" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M550 96 L550 118 L340 118 L340 146" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="150" y="150" width="380" height="128" rx="12" fill="#2C2C2A" stroke="#888780" stroke-width="0.5"/>
+<text x="170" y="172" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="#D3D1C7" dominant-baseline="central">番剧档案库 · 每部番一条</text>
+<rect x="170" y="184" width="164" height="38" rx="8" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="252" y="203" font-family="var(--font-sans)" font-size="12" fill="#E6F1FB" text-anchor="middle" dominant-baseline="central">客观信息（抓取）</text>
+<rect x="346" y="184" width="164" height="38" rx="8" fill="#0C447C" stroke="#85B7EB" stroke-width="0.5"/>
+<text x="428" y="203" font-family="var(--font-sans)" font-size="12" fill="#E6F1FB" text-anchor="middle" dominant-baseline="central">主观信息（自己填）</text>
+<rect x="170" y="228" width="164" height="38" rx="8" fill="#633806" stroke="#EF9F27" stroke-width="0.5"/>
+<text x="252" y="247" font-family="var(--font-sans)" font-size="12" fill="#FAEEDA" text-anchor="middle" dominant-baseline="central">回忆（长文本）</text>
+<rect x="346" y="228" width="164" height="38" rx="8" fill="#633806" stroke="#EF9F27" stroke-width="0.5"/>
+<text x="428" y="247" font-family="var(--font-sans)" font-size="12" fill="#FAEEDA" text-anchor="middle" dominant-baseline="central">简评（短文本）</text>
+<path d="M340 278 L340 310" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="352" y="296" font-family="var(--font-sans)" font-size="12" fill="var(--color-text-secondary)" dominant-baseline="central">可关联 · 可选导入回忆/简评</text>
+<rect x="190" y="314" width="300" height="62" rx="10" fill="#633806" stroke="#EF9F27" stroke-width="0.5"/>
+<text x="340" y="337" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="#FAEEDA" text-anchor="middle" dominant-baseline="central">独立日记本</text>
+<text x="340" y="357" font-family="var(--font-sans)" font-size="12" fill="#FAC775" text-anchor="middle" dominant-baseline="central">标题 / 正文 / 日期 · 可关联番剧</text>
+</svg></div><a class="back" href="#top">↑ 返回目录</a></section>
+</div>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AcgDiary 年鉴年份下拉与从夯到拉 · 已确认界面示意图</title>
+<style>
+  body { margin:0; padding:24px; background:#0e0e12; color:#e8e8e8; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .page { max-width:900px; margin:0 auto; }
+  h1 { font-size:20px; font-weight:500; margin:0 0 6px; }
+  .lead { color:#999; font-size:13px; line-height:1.7; margin-bottom:28px; }
+  section { margin-bottom:34px; }
+  h2 { font-size:15px; font-weight:500; margin:0 0 4px; color:#dce8ff; }
+  .note { font-size:12px; color:#8a8a8a; line-height:1.7; margin:0 0 12px; }
+  .stage { background:#141414; border:1px solid #333; border-radius:12px; padding:16px; }
+  .warn { color:#e0a86a; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>AcgDiary 年鉴年份下拉与从夯到拉 · 已确认界面示意图</h1>
+  <p class="lead">2026-11-23 会话 Q 的两处上机反馈修正，供实现时对照。配套状态见同目录 <code>开发日志.md</code>。<br><span class="warn">界面里不出现注释性提示文字，只画真实会出现的 UI。</span></p>
+
+  <section>
+    <h2>① 年鉴 · 年份下拉改为年代网格（方案 A）</h2>
+    <p class="note">点年份数字弹出「年代 tab + 该年代 10 个年份」的网格面板，一屏放得下，替代原来从 2027 一路排到 1970 的长菜单。单选：当前年份打勾（下图中 2026 打勾，2027 只是可选年份，不打勾）。左右箭头保留，四个月份 chip 不动，照片墙排版不动。</p>
+    <div class="stage">
+      <div style="position: relative; background: #141416; border: 0.5px solid #34343A; border-radius: 12px; padding: 16px 20px 20px;">
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; margin-bottom: 14px;"><span style="color:#A0A0A8;">←</span><span>年鉴</span></div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 20px;"><span style="color:#A0A0A8; font-size:16px;">‹</span><span style="font-size: 22px; font-weight: 500;">2026 ▾</span><span style="color:#A0A0A8; font-size:16px;">›</span></div>
+          <div style="display: flex; gap: 8px;"><span style="background:#2A3A52; color:#C7DCFF; border-radius:14px; padding:5px 14px; font-size:12px;">1 月</span><span style="background:#232327; color:#A0A0A8; border-radius:14px; padding:5px 14px; font-size:12px;">4 月</span><span style="background:#232327; color:#A0A0A8; border-radius:14px; padding:5px 14px; font-size:12px;">7 月</span><span style="background:#232327; color:#A0A0A8; border-radius:14px; padding:5px 14px; font-size:12px;">10 月</span></div>
+          <div style="align-self: flex-start; font-size: 13px; color: #A0A0A8;">共 20 部</div>
+          <div style="display: grid; grid-template-columns: repeat(6, 84px); gap: 12px 10px; opacity: 0.85;">
+            <div style="height:112px; background:#3C3489; border-radius:6px;"></div><div style="height:112px; background:#72243E; border-radius:6px;"></div><div style="height:112px; background:#27500A; border-radius:6px;"></div><div style="height:112px; background:#0C447C; border-radius:6px;"></div><div style="height:112px; background:#633806; border-radius:6px;"></div><div style="height:112px; background:#085041; border-radius:6px;"></div>
+            <div style="height:112px; background:#534AB7; border-radius:6px;"></div><div style="height:112px; background:#712B13; border-radius:6px;"></div><div style="height:112px; background:#3B6D11; border-radius:6px;"></div><div style="height:112px; background:#26215C; border-radius:6px;"></div><div style="height:112px; background:#791F1F; border-radius:6px;"></div><div style="height:112px; background:#993556; border-radius:6px;"></div>
+          </div>
+        </div>
+        <div style="position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 2; width: 366px; background: #202024; border: 0.5px solid #45454C; border-radius: 10px; padding: 12px;">
+          <div style="display: flex; gap: 4px; margin-bottom: 12px;">
+            <span style="background:#2A3A52; color:#C7DCFF; border-radius:6px; padding:5px 9px; font-size:12px;">2020s</span>
+            <span style="background:#29292E; color:#A0A0A8; border-radius:6px; padding:5px 9px; font-size:12px;">2010s</span>
+            <span style="background:#29292E; color:#A0A0A8; border-radius:6px; padding:5px 9px; font-size:12px;">2000s</span>
+            <span style="background:#29292E; color:#A0A0A8; border-radius:6px; padding:5px 9px; font-size:12px;">1990s</span>
+            <span style="background:#29292E; color:#A0A0A8; border-radius:6px; padding:5px 9px; font-size:12px;">1980s</span>
+            <span style="background:#29292E; color:#A0A0A8; border-radius:6px; padding:5px 9px; font-size:12px;">1970s</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;">
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2027</div>
+            <div style="background:#2A3A52; color:#E8E8EA; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">✓ 2026</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2025</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2024</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2023</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2022</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2021</div>
+            <div style="background:#29292E; color:#C8C8CE; border-radius:6px; padding:9px 0; text-align:center; font-size:13px;">2020</div>
+            <div style="opacity:0.25; padding:9px 0;"></div>
+            <div style="opacity:0.25; padding:9px 0;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>② 从夯到拉 · 去注释 / 封面等高 / 行首正方形</h2>
+    <p class="note">空档位与拖动时的「把封面拖进来」「放到这里」文字全部去掉，只留深色区域与虚线 +；封面改为 66×96 与行高（96）等高，行内不留上下 4px（图片按封面比例居中裁切，不拉伸）；行首色块改为 96×96 正方形。卡片缝 4px、全直角、整行 DragTarget 的吸附逻辑不变。</p>
+    <div class="stage">
+      <div style="font-family: -apple-system,'Segoe UI','Microsoft YaHei',sans-serif; color: #E8E8EA;">
+        <div style="background: #141416; border: 0.5px solid #34343A; border-radius: 12px; padding: 16px;">
+          <div style="font-size: 15px; font-weight: 500; margin-bottom: 14px;">我的分级榜</div>
+          <div style="display: flex; flex-direction: column; gap: 4px;">
+            <div style="display: flex; height: 96px; gap: 4px;">
+              <div style="width: 96px; flex-shrink: 0; background: #E24B4A; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px;">夯</div>
+              <div style="flex: 1; background: #1E1E22; display: flex; align-items: center; gap: 4px; padding: 0;">
+                <div style="width: 66px; height: 96px; background: #26215C;"></div><div style="width: 66px; height: 96px; background: #791F1F;"></div>
+              </div>
+            </div>
+            <div style="display: flex; height: 96px; gap: 4px;">
+              <div style="width: 96px; flex-shrink: 0; background: #EF9F27; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px;">顶级</div>
+              <div style="flex: 1; background: #1E1E22; display: flex; align-items: center; gap: 4px; padding: 0;">
+                <div style="width: 66px; height: 96px; background: #0C447C;"></div><div style="width: 66px; height: 96px; background: #D3D1C7;"></div><div style="width: 66px; height: 96px; background: #3C3489;"></div>
+              </div>
+            </div>
+            <div style="display: flex; height: 96px; gap: 4px;">
+              <div style="width: 96px; flex-shrink: 0; background: #97C459; color: #173404; display: flex; align-items: center; justify-content: center; font-size: 15px;">人上人</div>
+              <div style="flex: 1; background: #1E1E22; display: flex; align-items: center; gap: 4px; padding: 0;">
+                <div style="width: 66px; height: 96px; background: #085041;"></div><div style="width: 66px; height: 96px; background: #712B13;"></div><div style="width: 66px; height: 96px; background: #534AB7;"></div>
+              </div>
+            </div>
+            <div style="display: flex; height: 96px; gap: 4px;">
+              <div style="width: 96px; flex-shrink: 0; background: #85B7EB; color: #042C53; display: flex; align-items: center; justify-content: center; font-size: 15px;">NPC</div>
+              <div style="flex: 1; background: #1E1E22; display: flex; align-items: center; gap: 4px; padding: 0;">
+                <div style="width: 66px; height: 96px; background: #633806;"></div>
+              </div>
+            </div>
+            <div style="display: flex; height: 96px; gap: 4px;">
+              <div style="width: 96px; flex-shrink: 0; background: #888780; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px;">拉完了</div>
+              <div style="flex: 1; background: #1E1E22;"></div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; margin-top: 14px;">
+            <div style="width: 96px; flex-shrink: 0; font-size: 14px; color: #E8E8EA;">备选</div>
+            <div style="width: 66px; height: 96px; border: 0.5px dashed #5F5E5A; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #888780;">+</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

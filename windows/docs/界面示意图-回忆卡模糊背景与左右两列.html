@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AcgDiary 回忆卡 · 已确认界面示意图（模糊背景 + 左右两列）</title>
+<style>
+  body { margin:0; padding:24px; background:#0e0e12; color:#e8e8e8; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .page { max-width:900px; margin:0 auto; }
+  h1 { font-size:20px; font-weight:500; margin:0 0 6px; }
+  .lead { color:#999; font-size:13px; line-height:1.7; margin-bottom:28px; }
+  section { margin-bottom:34px; }
+  h2 { font-size:15px; font-weight:500; margin:0 0 4px; color:#dce8ff; }
+  .note { font-size:12px; color:#8a8a8a; line-height:1.7; margin:0 0 12px; }
+  .stage { background:#141414; border:1px solid #333; border-radius:12px; padding:16px; }
+  .warn { color:#e0a86a; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>AcgDiary 回忆卡 · 已确认界面示意图</h1>
+  <p class="lead">2026-11-23 会话 S 确认：横版回忆卡改成纯左右两列 + 封面模糊背景。实现时对照此图，界面里不出现注释性提示文字。<br><span class="warn">本图只含「回忆卡」；关于页置灰、备份打包等见开发日志会话 S。</span></p>
+
+  <section>
+    <h2>回忆卡 · 左列纯图片 + 右列全部信息 + 模糊封面背景</h2>
+    <p class="note">左列只放当前条目的封面（约 136×188），标签 chip「那年今日 · 年份」、标题、时间/状态、"那年你写下：" + 引言、底部圆点全部移到右列。当前条目封面放大高斯模糊铺满整卡做背景，叠暗色遮罩保证文字可读；切换回忆时背景跟着换。没有封面的条目保持原来的纯色底。5 条圆点、7 秒轮播、点击/拖拽翻页都保留。</p>
+    <div class="stage">
+      <div style="position: relative; width: 520px; max-width: 100%; height: 240px; border-radius: 12px; border: 1px solid #34343a; overflow: hidden; background: #26215c; margin: 0 auto;">
+        <div style="position:absolute; inset:-60px; filter: blur(30px); opacity:0.9;">
+          <div style="position:absolute; width:240px; height:240px; border-radius:50%; background:#7F77DD; left:10px; top:20px;"></div>
+          <div style="position:absolute; width:220px; height:220px; border-radius:50%; background:#D85A30; right:20px; top:0;"></div>
+          <div style="position:absolute; width:200px; height:200px; border-radius:50%; background:#378ADD; left:190px; bottom:-20px;"></div>
+        </div>
+        <div style="position:absolute; inset:0; background: rgba(18,14,8,0.66);"></div>
+        <div style="position:relative; height:100%; box-sizing:border-box; display:flex; gap:18px; padding:18px;">
+          <div style="width:136px; height:188px; border-radius:8px; background:#CECBF6; flex-shrink:0;"></div>
+          <div style="flex:1; min-width:0; display:flex; flex-direction:column;">
+            <div style="display:inline-block; align-self:flex-start; padding:4px 10px; border-radius:12px; background: rgba(239,159,39,0.28); color:#FAC775; font-size:12px;">那年今日 · 2023</div>
+            <div style="height:9px;"></div>
+            <div style="font-size:15px; font-weight:500; color:#FAEEDA;">葬送的芙莉莲</div>
+            <div style="height:3px;"></div>
+            <div style="font-size:11px; color:#EF9F27;">2023 年 10 月 · 已看完</div>
+            <div style="height:12px;"></div>
+            <div style="font-size:11px; color:#EF9F27;">那年你写下：</div>
+            <div style="height:4px;"></div>
+            <div style="font-size:12px; color:#FAEEDA; line-height:1.55;">时间并没有偷走什么，它只是把重逢安排在旅途的终点。一路向北，都是为了再看你一眼。</div>
+            <div style="flex:1;"></div>
+            <div style="display:flex; gap:8px; justify-content:center; align-items:center; height:16px;">
+              <div style="width:7px; height:7px; border-radius:50%; background:#EF9F27;"></div>
+              <div style="width:5px; height:5px; border-radius:50%; background:rgba(239,159,39,0.32);"></div>
+              <div style="width:5px; height:5px; border-radius:50%; background:rgba(239,159,39,0.32);"></div>
+              <div style="width:5px; height:5px; border-radius:50%; background:rgba(239,159,39,0.32);"></div>
+              <div style="width:5px; height:5px; border-radius:50%; background:rgba(239,159,39,0.32);"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

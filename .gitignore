@@ -1,0 +1,39 @@
+# 本机凭据 / 交接文件（含 PAT 与机器路径），永不入库
+**/交接提示词.md
+**/开工提示词.md
+
+# 给 AI 读的上下文资料统一放在 D:\project\AcgDiary tip，仓库只留代码
+# （提示词 / 需求规格 / 开发日志 / 实施计划 / 上游文档 / 参考截图 / 库说明）
+**/雏形规格.md
+**/docs/
+**/安卓版实施计划.md
+**/*实施计划.md
+**/开发日志.md
+**/static/doc/
+**/static/screenshot/
+**/static/svg/
+**/lib/bbcode/README.md
+
+# Flutter / Dart 构建产物
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/*.iml
+**/.idea/
+**/*.log
+
+# Android
+**/.gradle/
+**/android/local.properties
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+**/.cxx/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# Flutter Windows 引擎缓存（构建时自动重新下载）
+**/windows/flutter/ephemeral/

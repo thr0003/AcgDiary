@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AcgDiary 小组件、年鉴与日记回忆卡 · 已确认界面示意图</title>
+<style>
+  :root{
+    --bg-primary:#1e1e1e;
+    --bg-secondary:#262626;
+    --bg-info:#1d2733;
+    --txt-primary:#e8e8e8;
+    --txt-secondary:#9a9a9a;
+    --txt-tertiary:#6b6b6b;
+    --txt-info:#cfe0ff;
+    --bd-tertiary:#333;
+    --bd-secondary:#4a4a4a;
+    --font-sans:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+  }
+  body { margin:0; padding:24px; background:#0e0e12; color:#e8e8e8; font-family:var(--font-sans); }
+  .page { max-width:900px; margin:0 auto; }
+  h1 { font-size:20px; font-weight:500; margin:0 0 6px; }
+  .lead { color:#999; font-size:13px; line-height:1.7; margin-bottom:28px; }
+  section { margin-bottom:34px; }
+  h2 { font-size:15px; font-weight:500; margin:0 0 4px; color:#dce8ff; }
+  .note { font-size:12px; color:#8a8a8a; line-height:1.7; margin:0 0 12px; }
+  .stage { background:#141414; border:1px solid #333; border-radius:12px; padding:16px; }
+  .warn { color:#e0a86a; }
+  .h{font:500 15px var(--font-sans);fill:var(--txt-primary)}
+  .h2{font:500 14px var(--font-sans);fill:var(--txt-primary)}
+  .taboff{font:400 12px var(--font-sans);fill:var(--txt-secondary)}
+  .tabon{font:500 12px var(--font-sans);fill:var(--txt-info)}
+  .body{font:400 12px var(--font-sans);fill:var(--txt-secondary)}
+  .tiny{font:400 11px var(--font-sans);fill:var(--txt-secondary)}
+  .label{font:500 11px var(--font-sans);fill:var(--txt-primary)}
+  .btn{font:500 12px var(--font-sans);fill:var(--txt-info)}
+  .group{font:500 12px var(--font-sans);fill:var(--txt-primary)}
+  .input{font:400 12px var(--font-sans);fill:var(--txt-tertiary)}
+  .year{font:500 14px var(--font-sans);fill:var(--txt-primary)}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>AcgDiary 小组件、年鉴与日记回忆卡 · 已确认界面示意图</h1>
+  <p class="lead">需求确认阶段最终版的界面示意图，供实现时对照，共 9 张。配套方案与状态见同目录 <code>开发日志.md</code> 的「会话 N」。作废的中间版本（旧年鉴 / 线性排序从夯到拉 / 右侧三图标的 tier 榜 / 带标题的本地图片弹窗 / 折叠日历的回忆卡）未收录。<br><span class="warn">缓存铁律（按「是否长期保存」判断）：数据库已入库番剧 → 缓存；年鉴里搜索/拉取的新番 → 不缓存（临时浏览）；盘点（从夯到拉/最佳盘点）里的番剧 → 缓存（持久作品，否则离线裂图、海报无图）；本地自选图片 → 复制进私有目录持久化。</span></p>
+
+  <section>
+    <h2>① 导航入口 · 小组件聚合页</h2>
+    <p class="note">左侧栏在「时间表」下方新增「小组件」，点击进入聚合页，四张卡片分别进入年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。年鉴与定时提醒是单页；从夯到拉与最佳盘点为计划表式两级结构（项目列表 → 编辑页）。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 360" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>小组件导航与聚合入口页</title>
+        <rect x="24" y="16" width="180" height="328" rx="12" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="44" y="46" class="h">AcgDiary</text>
+        <line x1="24" y1="60" x2="204" y2="60" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="36" y="76" width="156" height="36" rx="8" fill="var(--bg-secondary)"/>
+        <text x="56" y="99" class="body">日记</text>
+        <rect x="36" y="118" width="156" height="36" rx="8" fill="var(--bg-secondary)"/>
+        <text x="56" y="141" class="body">数据库</text>
+        <rect x="36" y="160" width="156" height="36" rx="8" fill="var(--bg-secondary)"/>
+        <text x="56" y="183" class="body">时间表</text>
+        <rect x="36" y="202" width="156" height="36" rx="8" fill="var(--bg-info)"/>
+        <text x="56" y="225" class="tabon">小组件</text>
+        <rect x="36" y="244" width="156" height="36" rx="8" fill="var(--bg-secondary)"/>
+        <text x="56" y="267" class="body">设置</text>
+
+        <rect x="216" y="16" width="440" height="328" rx="12" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M244 38 L236 44 L244 50" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="260" y="50" class="h">小组件</text>
+        <line x1="216" y1="64" x2="656" y2="64" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+
+        <rect x="240" y="84" width="196" height="112" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="256" y="100" width="34" height="34" rx="9" fill="var(--bg-info)"/>
+        <rect x="264" y="108" width="18" height="4" rx="2" fill="#EF9F27"/>
+        <rect x="264" y="117" width="18" height="4" rx="2" fill="#7F77DD"/>
+        <text x="256" y="158" class="h2">年鉴</text>
+        <text x="256" y="178" class="tiny">按年 / 季度浏览新番照片墙</text>
+
+        <rect x="452" y="84" width="196" height="112" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="468" y="100" width="34" height="34" rx="9" fill="var(--bg-info)"/>
+        <circle cx="485" cy="117" r="10" fill="none" stroke="#9FE1CB" stroke-width="2"/>
+        <path d="M485 111 L485 118 L490 121" fill="none" stroke="#9FE1CB" stroke-width="2" stroke-linecap="round"/>
+        <text x="468" y="158" class="h2">定时提醒</text>
+        <text x="468" y="178" class="tiny">固定时点弹桌面通知</text>
+
+        <rect x="240" y="212" width="196" height="112" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="256" y="228" width="34" height="34" rx="9" fill="var(--bg-info)"/>
+        <rect x="262" y="233" width="22" height="4" rx="2" fill="#E24B4A"/>
+        <rect x="262" y="242" width="22" height="4" rx="2" fill="#EF9F27"/>
+        <rect x="262" y="251" width="22" height="4" rx="2" fill="#85B7EB"/>
+        <text x="256" y="286" class="h2">从夯到拉</text>
+        <text x="256" y="306" class="tiny">分级榜单 · 拖拽归类</text>
+
+        <rect x="452" y="212" width="196" height="112" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="468" y="228" width="34" height="34" rx="9" fill="var(--bg-info)"/>
+        <rect x="474" y="234" width="10" height="10" rx="2" fill="#EF9F27"/>
+        <rect x="487" y="234" width="10" height="10" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="474" y="247" width="10" height="10" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="487" y="247" width="10" height="10" rx="2" fill="var(--txt-tertiary)"/>
+        <text x="468" y="286" class="h2">最佳盘点</text>
+        <text x="468" y="306" class="tiny">奖项卡片网格 · 导出海报</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>② 年鉴 · 最终布局</h2>
+    <p class="note">顶部年份左右切换 + 月份四选项（1 / 4 / 7 / 10 月，对应四季首月）；一行「共 N 部」；下方照片墙只显示封面 + 标题，无评分 / 状态 / 角标。点任意一张跳 <code>/info/</code> Bangumi 详情页，不进数据库档案页。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 500" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>年鉴最终布局照片墙</title>
+        <rect x="24" y="12" width="632" height="476" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M58 34 L50 40 L58 46" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="74" y="46" class="h">年鉴</text>
+        <line x1="24" y1="60" x2="656" y2="60" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M300 84 L292 86 L300 88" fill="none" stroke="var(--txt-tertiary)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="340" y="90" class="year" text-anchor="middle">2026</text>
+        <path d="M380 84 L388 86 L380 88" fill="none" stroke="var(--txt-tertiary)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="240" y="104" width="48" height="26" rx="13" fill="var(--bg-info)"/>
+        <text x="264" y="121" class="tabon" text-anchor="middle">1 月</text>
+        <rect x="296" y="104" width="48" height="26" rx="13" fill="var(--bg-secondary)"/>
+        <text x="320" y="121" class="taboff" text-anchor="middle">4 月</text>
+        <rect x="352" y="104" width="48" height="26" rx="13" fill="var(--bg-secondary)"/>
+        <text x="376" y="121" class="taboff" text-anchor="middle">7 月</text>
+        <rect x="408" y="104" width="48" height="26" rx="13" fill="var(--bg-secondary)"/>
+        <text x="432" y="121" class="taboff" text-anchor="middle">10 月</text>
+        <text x="48" y="156" class="body">共 24 部</text>
+        <rect x="48" y="170" width="104" height="112" rx="8" fill="#D85A30"/>
+        <text x="48" y="298" class="label">番剧标题 A</text>
+        <rect x="160" y="170" width="104" height="112" rx="8" fill="#1D9E75"/>
+        <text x="160" y="298" class="label">番剧标题 B</text>
+        <rect x="272" y="170" width="104" height="112" rx="8" fill="#378ADD"/>
+        <text x="272" y="298" class="label">番剧标题 C</text>
+        <rect x="384" y="170" width="104" height="112" rx="8" fill="#7F77DD"/>
+        <text x="384" y="298" class="label">番剧标题 D</text>
+        <rect x="496" y="170" width="104" height="112" rx="8" fill="#BA7517"/>
+        <text x="496" y="298" class="label">番剧标题 E</text>
+        <rect x="48" y="322" width="104" height="112" rx="8" fill="#D4537E"/>
+        <text x="48" y="450" class="label">番剧标题 F</text>
+        <rect x="160" y="322" width="104" height="112" rx="8" fill="#639922"/>
+        <text x="160" y="450" class="label">番剧标题 G</text>
+        <rect x="272" y="322" width="104" height="112" rx="8" fill="#534AB7"/>
+        <text x="272" y="450" class="label">番剧标题 H</text>
+        <rect x="384" y="322" width="104" height="112" rx="8" fill="#185FA5"/>
+        <text x="384" y="450" class="label">番剧标题 I</text>
+        <rect x="496" y="322" width="104" height="112" rx="8" fill="#993C1D"/>
+        <text x="496" y="450" class="label">番剧标题 J</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>③ 定时提醒 · 闹钟式</h2>
+    <p class="note">设「星期几 + 时刻」，应用缩到系统托盘常驻，到点弹一条桌面通知（只提醒，不自动播放）。左为设置列表，右为到点弹出的通知样式。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 380" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>定时提醒设置列表与弹出通知</title>
+        <rect x="24" y="16" width="332" height="348" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="48" y="48" class="h">定时提醒</text>
+        <line x1="24" y1="62" x2="356" y2="62" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="48" y="80" width="284" height="66" rx="10" fill="var(--bg-secondary)"/>
+        <text x="64" y="106" class="h2">葬送的芙莉莲</text>
+        <text x="64" y="128" class="tiny">每周六 20:30 · 重复</text>
+        <rect x="284" y="101" width="34" height="18" rx="9" fill="#1D9E75"/>
+        <circle cx="310" cy="110" r="7" fill="#e8e8e8"/>
+        <rect x="48" y="156" width="284" height="66" rx="10" fill="var(--bg-secondary)"/>
+        <text x="64" y="182" class="h2">药屋少女的呢喃</text>
+        <text x="64" y="204" class="tiny">每日 08:00 · 重复</text>
+        <rect x="284" y="177" width="34" height="18" rx="9" fill="#1D9E75"/>
+        <circle cx="310" cy="186" r="7" fill="#e8e8e8"/>
+        <rect x="48" y="232" width="284" height="66" rx="10" fill="var(--bg-secondary)"/>
+        <text x="64" y="258" class="h2">迷宫饭</text>
+        <text x="64" y="280" class="tiny">每周日 21:00 · 已关闭</text>
+        <rect x="284" y="253" width="34" height="18" rx="9" fill="var(--bd-secondary)"/>
+        <circle cx="291" cy="262" r="7" fill="#9a9a9a"/>
+        <circle cx="316" cy="322" r="20" fill="var(--bg-info)"/>
+        <path d="M316 314 L316 330 M308 322 L324 322" fill="none" stroke="var(--txt-info)" stroke-width="2" stroke-linecap="round"/>
+
+        <rect x="372" y="16" width="284" height="348" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="396" y="48" class="h">到点效果</text>
+        <line x1="372" y1="62" x2="656" y2="62" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="392" y="120" width="244" height="104" rx="12" fill="var(--bg-secondary)" stroke="var(--bd-secondary)" stroke-width="0.5"/>
+        <rect x="408" y="138" width="30" height="30" rx="8" fill="var(--bg-info)"/>
+        <circle cx="423" cy="153" r="9" fill="none" stroke="#9FE1CB" stroke-width="2"/>
+        <path d="M423 148 L423 154 L427 157" fill="none" stroke="#9FE1CB" stroke-width="1.6" stroke-linecap="round"/>
+        <text x="450" y="150" class="h2">该追番啦</text>
+        <text x="408" y="190" class="body">葬送的芙莉莲 · 第 12 话</text>
+        <text x="408" y="210" class="tiny">定时提醒 · 刚刚</text>
+        <text x="396" y="272" class="tiny">到点只弹通知，应用不必在前台</text>
+        <text x="396" y="294" class="tiny">（需缩到系统托盘常驻运行）</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>④ 从夯到拉 · 项目列表页</h2>
+    <p class="note">主页与计划表同构：FAB 新建命名、卡片 = 图标 + 名称 + 统计 + 三点菜单（重命名 / 排序 / 删除）、可拖动排序。点卡片进入该项目的 tier 编辑页。新建预置五档，删除弹确认后整项清除。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 348" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>从夯到拉项目列表页</title>
+        <rect x="32" y="12" width="616" height="324" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M68 35 L60 41 L68 47" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="84" y="47" class="h">从夯到拉</text>
+        <line x1="32" y1="60" x2="648" y2="60" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="60" y="72" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="83" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="86" y="91" width="20" height="4" rx="2" fill="#E24B4A"/>
+        <rect x="86" y="101" width="20" height="4" rx="2" fill="#EF9F27"/>
+        <rect x="86" y="111" width="20" height="4" rx="2" fill="#85B7EB"/>
+        <text x="132" y="100" class="h2">2024 新番从夯到拉</text>
+        <text x="132" y="119" class="tiny">5 档 · 23 部 · 2026.11.20</text>
+        <circle cx="590" cy="103" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="103" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="103" r="2" fill="var(--txt-secondary)"/>
+        <rect x="60" y="146" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="157" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="86" y="165" width="20" height="4" rx="2" fill="#E24B4A"/>
+        <rect x="86" y="175" width="20" height="4" rx="2" fill="#EF9F27"/>
+        <rect x="86" y="185" width="20" height="4" rx="2" fill="#85B7EB"/>
+        <text x="132" y="174" class="h2">剧场版动画盘点</text>
+        <text x="132" y="193" class="tiny">6 档 · 17 部 · 2026.11.18</text>
+        <circle cx="590" cy="177" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="177" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="177" r="2" fill="var(--txt-secondary)"/>
+        <rect x="60" y="220" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="231" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="86" y="239" width="20" height="4" rx="2" fill="#E24B4A"/>
+        <rect x="86" y="249" width="20" height="4" rx="2" fill="#EF9F27"/>
+        <rect x="86" y="259" width="20" height="4" rx="2" fill="#85B7EB"/>
+        <text x="132" y="248" class="h2">2023 补番盘点</text>
+        <text x="132" y="267" class="tiny">5 档 · 31 部 · 2026.10.02</text>
+        <circle cx="590" cy="251" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="251" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="251" r="2" fill="var(--txt-secondary)"/>
+        <circle cx="602" cy="304" r="20" fill="var(--bg-info)"/>
+        <path d="M602 296 L602 312 M594 304 L610 304" fill="none" stroke="var(--txt-info)" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>⑤ 从夯到拉 · tier 编辑页</h2>
+    <p class="note">五档彩色卡片（夯 / 顶级 / 人上人 / NPC / 拉完了），中间深色拖拽区。点左侧档位文字直接改名；每行右侧一个三点菜单（改颜色 / 下方插入 / 删除），图中展开的是第一档的菜单。封面可拖到任意档、档内任意位置。删档时里面的番剧退回底部备选池。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 470" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>从夯到拉 tier 编辑页</title>
+        <rect x="24" y="12" width="632" height="446" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M58 34 L50 40 L58 46" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="74" y="47" class="h">2024 新番从夯到拉</text>
+        <line x1="24" y1="62" x2="656" y2="62" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+
+        <rect x="40" y="76" width="92" height="60" rx="8" fill="#E24B4A"/>
+        <text x="86" y="111" class="h2" fill="#ffffff" text-anchor="middle">夯</text>
+        <rect x="140" y="76" width="452" height="60" rx="8" fill="var(--bg-secondary)"/>
+        <rect x="150" y="84" width="37" height="44" rx="5" fill="#D85A30"/>
+        <rect x="195" y="84" width="37" height="44" rx="5" fill="#1D9E75"/>
+        <circle cx="574" cy="106" r="3" fill="#9a9a9a"/><circle cx="582" cy="106" r="3" fill="#9a9a9a"/><circle cx="590" cy="106" r="3" fill="#9a9a9a"/>
+        <rect x="500" y="140" width="150" height="84" rx="8" fill="var(--bg-secondary)" stroke="var(--bd-secondary)" stroke-width="0.5"/>
+        <text x="514" y="162" class="tiny">改颜色</text>
+        <text x="514" y="186" class="tiny">下方插入</text>
+        <text x="514" y="210" class="tiny">删除</text>
+
+        <rect x="40" y="144" width="92" height="60" rx="8" fill="#EF9F27"/>
+        <text x="86" y="179" class="h2" fill="#ffffff" text-anchor="middle">顶级</text>
+        <rect x="140" y="144" width="452" height="60" rx="8" fill="var(--bg-secondary)"/>
+        <rect x="150" y="152" width="37" height="44" rx="5" fill="#378ADD"/>
+        <circle cx="574" cy="174" r="3" fill="#9a9a9a"/><circle cx="582" cy="174" r="3" fill="#9a9a9a"/><circle cx="590" cy="174" r="3" fill="#9a9a9a"/>
+
+        <rect x="40" y="212" width="92" height="60" rx="8" fill="#97C459"/>
+        <text x="86" y="247" class="h2" fill="#ffffff" text-anchor="middle">人上人</text>
+        <rect x="140" y="212" width="452" height="60" rx="8" fill="var(--bg-secondary)"/>
+        <rect x="150" y="220" width="37" height="44" rx="5" fill="#7F77DD"/>
+        <rect x="195" y="220" width="37" height="44" rx="5" fill="#BA7517"/>
+        <rect x="240" y="220" width="37" height="44" rx="5" fill="#D4537E"/>
+        <circle cx="574" cy="242" r="3" fill="#9a9a9a"/><circle cx="582" cy="242" r="3" fill="#9a9a9a"/><circle cx="590" cy="242" r="3" fill="#9a9a9a"/>
+
+        <rect x="40" y="280" width="92" height="60" rx="8" fill="#85B7EB"/>
+        <text x="86" y="315" class="h2" fill="#ffffff" text-anchor="middle">NPC</text>
+        <rect x="140" y="280" width="452" height="60" rx="8" fill="var(--bg-secondary)"/>
+        <rect x="150" y="288" width="37" height="44" rx="5" fill="#639922"/>
+        <circle cx="574" cy="310" r="3" fill="#9a9a9a"/><circle cx="582" cy="310" r="3" fill="#9a9a9a"/><circle cx="590" cy="310" r="3" fill="#9a9a9a"/>
+
+        <rect x="40" y="348" width="92" height="60" rx="8" fill="#888780"/>
+        <text x="86" y="383" class="h2" fill="#ffffff" text-anchor="middle">拉完了</text>
+        <rect x="140" y="348" width="452" height="60" rx="8" fill="var(--bg-secondary)"/>
+        <circle cx="574" cy="378" r="3" fill="#9a9a9a"/><circle cx="582" cy="378" r="3" fill="#9a9a9a"/><circle cx="590" cy="378" r="3" fill="#9a9a9a"/>
+
+        <text x="40" y="430" class="h2">备选</text>
+        <rect x="92" y="414" width="40" height="34" rx="5" fill="#534AB7"/>
+        <rect x="140" y="414" width="40" height="34" rx="5" fill="#185FA5"/>
+        <rect x="188" y="414" width="40" height="34" rx="5" fill="var(--bg-secondary)" stroke="var(--bd-secondary)" stroke-width="0.5" stroke-dasharray="3 3"/>
+        <path d="M208 423 L208 439 M200 431 L216 431" fill="none" stroke="var(--txt-tertiary)" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>⑥ 备选 · 加号弹窗（搜索番剧 / 本地图片）</h2>
+    <p class="note">备选区末尾虚线 + 按钮，弹窗两个标签。「搜索番剧」是计划表同款：搜索框自动聚焦、纯名字列表、点一下直接进备选、弹窗不关可连续加、已加的打 ✓，<strong>不写数据库档案、但封面要缓存</strong>（持久作品的一部分）。「本地图片」无标题输入，选图后按比例裁切、复制进私有目录持久化。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 396" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>备选加号弹窗与加入后的备选网格</title>
+        <rect x="24" y="16" width="300" height="364" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="44" y="46" class="h">加入备选</text>
+        <rect x="44" y="60" width="120" height="30" rx="8" fill="var(--bg-info)"/>
+        <text x="104" y="79" class="tabon" text-anchor="middle">搜索番剧</text>
+        <rect x="170" y="60" width="120" height="30" rx="8" fill="var(--bg-secondary)"/>
+        <text x="230" y="79" class="taboff" text-anchor="middle">本地图片</text>
+        <rect x="44" y="102" width="246" height="30" rx="8" fill="var(--bg-secondary)"/>
+        <text x="56" y="121" class="input">搜索番剧名…</text>
+        <rect x="44" y="142" width="246" height="48" rx="8" fill="var(--bg-secondary)"/>
+        <text x="58" y="171" class="body">葬送的芙莉莲  ✓</text>
+        <rect x="44" y="196" width="246" height="48" rx="8" fill="var(--bg-secondary)"/>
+        <text x="58" y="225" class="body">药屋少女的呢喃</text>
+        <rect x="44" y="250" width="246" height="48" rx="8" fill="var(--bg-secondary)"/>
+        <text x="58" y="279" class="body">迷宫饭</text>
+        <text x="44" y="330" class="tiny">点一下即加入，可连续添加；不写数据库</text>
+
+        <rect x="356" y="16" width="300" height="364" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="376" y="46" class="h">加入备选 · 本地图片</text>
+        <rect x="376" y="60" width="120" height="30" rx="8" fill="var(--bg-secondary)"/>
+        <text x="436" y="79" class="taboff" text-anchor="middle">搜索番剧</text>
+        <rect x="502" y="60" width="130" height="30" rx="8" fill="var(--bg-info)"/>
+        <text x="567" y="79" class="tabon" text-anchor="middle">本地图片</text>
+        <rect x="376" y="104" width="256" height="172" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-secondary)" stroke-width="0.5" stroke-dasharray="4 4"/>
+        <rect x="482" y="152" width="34" height="28" rx="4" fill="none" stroke="var(--txt-tertiary)" stroke-width="1.5"/>
+        <path d="M482 170 L492 161 L500 168 L507 162 L516 170" fill="none" stroke="var(--txt-tertiary)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="510" cy="158" r="2.5" fill="var(--txt-tertiary)"/>
+        <text x="504" y="216" class="body" text-anchor="middle">选择图片</text>
+        <rect x="376" y="316" width="256" height="34" rx="8" fill="var(--bg-info)"/>
+        <text x="504" y="337" class="btn" text-anchor="middle">加入备选</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>⑦ 最佳盘点 · 项目列表页</h2>
+    <p class="note">与从夯到拉同构的计划表式项目列表：FAB 新建命名、卡片 = 图标 + 名称 + 统计 + 三点菜单。副标题显示奖项数与行列。点卡片进入奖项网格编辑页。新建预置几个预设奖项，删除弹确认后整项清除。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 348" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>最佳盘点项目列表页</title>
+        <rect x="32" y="12" width="616" height="324" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M68 35 L60 41 L68 47" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="84" y="47" class="h">最佳盘点</text>
+        <line x1="32" y1="60" x2="648" y2="60" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="60" y="72" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="83" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="83" y="90" width="11" height="11" rx="2" fill="#EF9F27"/>
+        <rect x="98" y="90" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="83" y="105" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="98" y="105" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <text x="132" y="100" class="h2">2026 年度最佳</text>
+        <text x="132" y="119" class="tiny">8 个奖项 · 4×2 · 2026.11.21</text>
+        <circle cx="590" cy="103" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="103" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="103" r="2" fill="var(--txt-secondary)"/>
+        <rect x="60" y="146" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="157" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="83" y="164" width="11" height="11" rx="2" fill="#EF9F27"/>
+        <rect x="98" y="164" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="83" y="179" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="98" y="179" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <text x="132" y="174" class="h2">2025 年度最佳</text>
+        <text x="132" y="193" class="tiny">10 个奖项 · 5×2 · 2026.01.08</text>
+        <circle cx="590" cy="177" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="177" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="177" r="2" fill="var(--txt-secondary)"/>
+        <rect x="60" y="220" width="560" height="62" rx="12" fill="var(--bg-secondary)"/>
+        <rect x="76" y="231" width="40" height="40" rx="10" fill="var(--bg-primary)"/>
+        <rect x="83" y="238" width="11" height="11" rx="2" fill="#EF9F27"/>
+        <rect x="98" y="238" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="83" y="253" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <rect x="98" y="253" width="11" height="11" rx="2" fill="var(--txt-tertiary)"/>
+        <text x="132" y="248" class="h2">我的 OP 盘点</text>
+        <text x="132" y="267" class="tiny">6 个奖项 · 3×2 · 2025.12.30</text>
+        <circle cx="590" cy="251" r="2" fill="var(--txt-secondary)"/><circle cx="596" cy="251" r="2" fill="var(--txt-secondary)"/><circle cx="602" cy="251" r="2" fill="var(--txt-secondary)"/>
+        <circle cx="602" cy="304" r="20" fill="var(--bg-info)"/>
+        <path d="M602 296 L602 312 M594 304 L610 304" fill="none" stroke="var(--txt-info)" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>⑧ 最佳盘点 · 奖项网格编辑页</h2>
+    <p class="note">奖项卡片网格：顶部橙色奖项条 + 右上「修改」+ 封面 + 番名。顶部选行 / 列，奖项独立可增删（预设 + 自定义），格子不够往下排、空位留白。点「修改」弹同款搜索选番（不写数据库档案、封面要缓存）。底部「生成海报」把整个网格导出为 PNG。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 448" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>最佳盘点奖项网格编辑页</title>
+        <rect x="24" y="12" width="632" height="424" rx="14" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <path d="M58 34 L50 40 L58 46" fill="none" stroke="var(--txt-secondary)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="74" y="47" class="h">2026 年度最佳</text>
+        <line x1="24" y1="62" x2="656" y2="62" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="48" y="90" class="body">行</text>
+        <rect x="70" y="76" width="40" height="24" rx="6" fill="var(--bg-info)"/>
+        <text x="90" y="92" class="tabon" text-anchor="middle">2</text>
+        <rect x="116" y="76" width="40" height="24" rx="6" fill="var(--bg-secondary)"/>
+        <text x="136" y="92" class="taboff" text-anchor="middle">3</text>
+        <text x="180" y="90" class="body">列</text>
+        <rect x="202" y="76" width="40" height="24" rx="6" fill="var(--bg-secondary)"/>
+        <text x="222" y="92" class="taboff" text-anchor="middle">3</text>
+        <rect x="248" y="76" width="40" height="24" rx="6" fill="var(--bg-info)"/>
+        <text x="268" y="92" class="tabon" text-anchor="middle">4</text>
+
+        <rect x="48" y="108" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="48" y="108" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="58" y="125" class="label" fill="#ffffff">年度最佳番剧</text>
+        <text x="168" y="125" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="64" y="142" width="108" height="98" rx="6" fill="#7F77DD"/>
+        <text x="64" y="252" class="tiny">番剧名</text>
+
+        <rect x="200" y="108" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="200" y="108" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="210" y="125" class="label" fill="#ffffff">最佳男主</text>
+        <text x="320" y="125" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="216" y="142" width="108" height="98" rx="6" fill="#1D9E75"/>
+        <text x="216" y="252" class="tiny">番剧名</text>
+
+        <rect x="352" y="108" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="352" y="108" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="362" y="125" class="label" fill="#ffffff">最佳 OP</text>
+        <text x="472" y="125" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="368" y="142" width="108" height="98" rx="6" fill="#378ADD"/>
+        <text x="368" y="252" class="tiny">番剧名</text>
+
+        <rect x="504" y="108" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="504" y="108" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="514" y="125" class="label" fill="#ffffff">意难平</text>
+        <text x="624" y="125" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="520" y="142" width="108" height="98" rx="6" fill="#BA7517"/>
+        <text x="520" y="252" class="tiny">番剧名</text>
+
+        <rect x="48" y="270" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="48" y="270" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="58" y="287" class="label" fill="#ffffff">最佳演出</text>
+        <text x="168" y="287" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="64" y="304" width="108" height="98" rx="6" fill="#D4537E"/>
+        <text x="64" y="414" class="tiny">番剧名</text>
+
+        <rect x="200" y="270" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <rect x="200" y="270" width="140" height="24" rx="10" fill="#D85A30"/>
+        <text x="210" y="287" class="label" fill="#ffffff">最佳萌系</text>
+        <text x="320" y="287" class="tiny" fill="#ffffff" text-anchor="end">修改</text>
+        <rect x="216" y="304" width="108" height="98" rx="6" fill="#639922"/>
+        <text x="216" y="414" class="tiny">番剧名</text>
+
+        <rect x="352" y="270" width="140" height="150" rx="10" fill="var(--bg-secondary)" stroke="var(--bd-tertiary)" stroke-width="0.5" stroke-dasharray="4 4"/>
+        <text x="422" y="354" class="body" text-anchor="middle">+ 添加奖项</text>
+        <rect x="514" y="336" width="130" height="36" rx="8" fill="var(--bg-info)"/>
+        <text x="579" y="359" class="btn" text-anchor="middle">生成海报</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>⑨ 日记页 · 回忆卡与年月筛选</h2>
+    <p class="note">上半部为主界面：左侧完整整月日历（不折叠），点上方「2026 年 11 月 ▾」触发筛选；右侧放大的回忆卡，显示类型标签 / 标题 / 日期 / 封面缩略 / 简评 / 左右翻。原有三个筛选 pill 取消，日记列表上移到卡片下方。下半部为点年月后弹出的筛选面板：年份左右切换 + 1–12 月网格 + 排序。四种回忆规则与空数据占位卡见 <code>开发日志.md</code> 会话 N 第 8 节。</p>
+    <div class="stage">
+      <svg viewBox="0 0 680 752" role="img" aria-label="日记页回忆卡与年月筛选示意">
+        <title>日记页完整日历、放大回忆卡与点年月弹出的筛选面板</title>
+        <rect x="16" y="16" width="648" height="352" rx="12" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="32" y="40" class="h">日记</text>
+        <rect x="32" y="54" width="272" height="298" rx="8" fill="var(--bg-secondary)"/>
+        <rect x="42" y="62" width="146" height="24" rx="6" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="50" y="79" class="year">2026 年 11 月</text>
+        <path d="M172 72 L177 78 L182 72" fill="none" stroke="var(--txt-secondary)" stroke-width="1.5"/>
+        <text x="48" y="106" class="tiny" fill="var(--txt-tertiary)">一</text>
+        <text x="82" y="106" class="tiny" fill="var(--txt-tertiary)">二</text>
+        <text x="116" y="106" class="tiny" fill="var(--txt-tertiary)">三</text>
+        <text x="150" y="106" class="tiny" fill="var(--txt-tertiary)">四</text>
+        <text x="184" y="106" class="tiny" fill="var(--txt-tertiary)">五</text>
+        <text x="218" y="106" class="tiny" fill="var(--txt-tertiary)">六</text>
+        <text x="252" y="106" class="tiny" fill="var(--txt-tertiary)">日</text>
+        <rect x="244" y="114" width="28" height="28" rx="7" fill="#26215C"/><text x="252" y="133" class="body" fill="#CECBF6">1</text>
+        <text x="48" y="133" class="body">2</text>
+        <rect x="78" y="114" width="28" height="28" rx="7" fill="#26215C"/><text x="87" y="133" class="body" fill="#CECBF6">3</text>
+        <text x="116" y="133" class="body">4</text><text x="150" y="133" class="body">5</text><text x="184" y="133" class="body">6</text>
+        <rect x="212" y="114" width="28" height="28" rx="7" fill="#26215C"/><text x="220" y="133" class="body" fill="#CECBF6">7</text>
+        <text x="246" y="133" class="body">8</text>
+        <text x="48" y="167" class="body">9</text><text x="82" y="167" class="body">10</text><text x="116" y="167" class="body">11</text><text x="150" y="167" class="body">12</text>
+        <rect x="178" y="148" width="28" height="28" rx="7" fill="#26215C"/><text x="186" y="167" class="body" fill="#CECBF6">13</text>
+        <text x="216" y="167" class="body">14</text><text x="250" y="167" class="body">15</text>
+        <text x="48" y="201" class="body">16</text><text x="82" y="201" class="body">17</text><text x="116" y="201" class="body">18</text><text x="150" y="201" class="body">19</text><text x="184" y="201" class="body">20</text><text x="218" y="201" class="body">21</text><text x="250" y="201" class="body">22</text>
+        <rect x="42" y="182" width="30" height="30" rx="7" fill="#412402" stroke="#EF9F27" stroke-width="1"/><text x="49" y="202" class="label" fill="#FAC775">23</text>
+        <text x="82" y="235" class="body">24</text><text x="116" y="235" class="body">25</text><text x="150" y="235" class="body">26</text><text x="184" y="235" class="body">27</text><text x="218" y="235" class="body">28</text>
+        <rect x="244" y="216" width="28" height="28" rx="7" fill="#26215C"/><text x="252" y="235" class="body" fill="#CECBF6">29</text>
+        <text x="48" y="269" class="body">30</text>
+        <rect x="316" y="54" width="332" height="298" rx="8" fill="#2b2418" stroke="#854F0B" stroke-width="0.5"/>
+        <rect x="330" y="68" width="86" height="22" rx="11" fill="#633806"/>
+        <text x="345" y="83" class="tiny" fill="#FAC775">1 年前的今天</text>
+        <text x="330" y="112" class="h2" fill="#FAEEDA">葬送的芙莉莲</text>
+        <text x="330" y="132" class="tiny" fill="#EF9F27">2025 年 11 月 23 日 · 已看完</text>
+        <rect x="330" y="148" width="96" height="132" rx="6" fill="#1e1e1e" stroke="#4a4a4a" stroke-width="0.5"/>
+        <circle cx="360" cy="180" r="9" fill="#4a4a4a"/><path d="M336 248 L360 218 L378 236 L392 222 L420 248 Z" fill="#4a4a4a"/>
+        <text x="442" y="170" class="tiny" fill="#EF9F27">那年你写下：</text>
+        <text x="442" y="194" class="body" fill="#FAEEDA">终于看完了，心里</text>
+        <text x="442" y="214" class="body" fill="#FAEEDA">空了一块。</text>
+        <text x="442" y="248" class="tiny">点卡片跳到那篇日记</text>
+        <path d="M330 326 L324 332 L330 338" fill="none" stroke="#EF9F27" stroke-width="1.5"/>
+        <text x="474" y="338" class="tiny" fill="#EF9F27">1 / 4</text>
+        <path d="M626 326 L632 332 L626 338" fill="none" stroke="#EF9F27" stroke-width="1.5"/>
+        <rect x="32" y="384" width="616" height="30" rx="8" fill="var(--bg-primary)" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="48" y="403" class="body">11 月 23 日 · 葬送的芙莉莲</text>
+        <text x="32" y="454" class="h2">点年月弹出筛选</text>
+        <rect x="32" y="466" width="300" height="268" rx="12" fill="var(--bg-primary)" stroke="var(--bd-secondary)" stroke-width="0.5"/>
+        <text x="46" y="492" class="tiny">年份</text>
+        <text x="46" y="516" class="group">‹　　2026 年　　›</text>
+        <line x1="46" y1="530" x2="318" y2="530" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="46" y="550" class="tiny">月份</text>
+        <rect x="46" y="560" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="66" y="578" class="body">1 月</text>
+        <rect x="112" y="560" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="132" y="578" class="body">2 月</text>
+        <rect x="178" y="560" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="198" y="578" class="body">3 月</text>
+        <rect x="244" y="560" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="264" y="578" class="body">4 月</text>
+        <rect x="46" y="592" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="66" y="610" class="body">5 月</text>
+        <rect x="112" y="592" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="132" y="610" class="body">6 月</text>
+        <rect x="178" y="592" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="198" y="610" class="body">7 月</text>
+        <rect x="244" y="592" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="264" y="610" class="body">8 月</text>
+        <rect x="46" y="624" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="66" y="642" class="body">9 月</text>
+        <rect x="112" y="624" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="130" y="642" class="body">10 月</text>
+        <rect x="178" y="624" width="60" height="26" rx="6" fill="#412402" stroke="#EF9F27" stroke-width="0.5"/><text x="196" y="642" class="label" fill="#FAC775">11 月</text>
+        <rect x="244" y="624" width="60" height="26" rx="6" fill="var(--bg-secondary)"/><text x="262" y="642" class="body">12 月</text>
+        <line x1="46" y1="666" x2="318" y2="666" stroke="var(--bd-tertiary)" stroke-width="0.5"/>
+        <text x="46" y="688" class="tiny">排序</text>
+        <rect x="46" y="698" width="110" height="26" rx="6" fill="#1d2733" stroke="#cfe0ff" stroke-width="0.5"/><text x="62" y="716" class="btn" fill="#cfe0ff">最新优先</text>
+        <rect x="166" y="698" width="110" height="26" rx="6" fill="var(--bg-secondary)"/><text x="182" y="716" class="body">最早优先</text>
+      </svg>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
