@@ -67,21 +67,14 @@ dev_dependencies:
 
 flutter_launcher_icons:
   android: true
-  ios: true
+  # 本工程只有 android 平台目录，图标生成只跑 android，避免写到不存在的 ios/macos/windows 目录报错
+  ios: false
   remove_alpha_ios: true
   image_path: assets/images/logo/logo_android.png
   image_path_android: assets/images/logo/logo_android.png
   image_path_ios: assets/images/logo/logo_ios.png
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: assets/images/logo/logo_android.png
-  adaptive_icon_monochrome: assets/images/logo/logo_android.png
-  macos:
-    generate: true
-    image_path: assets/images/logo/logo_rounded.png
-  windows:
-    generate: true
-    image_path: assets/images/logo/logo_rounded.png
-    icon_size: 256
+  adaptive_icon_foreground: assets/images/logo/logo_android_fg.png
 
 flutter_native_splash:
   android: false
