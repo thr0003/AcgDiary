@@ -5,9 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
+import 'package:acg_diary/bean/card/bangumi_info_card.dart';
 import 'package:acg_diary/bean/widget/header_blur_background.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/tonal_card.dart';
-import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_tag.dart';
 import 'package:acg_diary/modules/entry/anime_entry.dart';
@@ -39,16 +40,33 @@ class AnimeDetailPage extends StatefulWidget {
 
 /// 编辑中的一条简评气泡（文本用 controller 承载，避免每次输入重建）。
 class _ReviewDraft {
-  _ReviewDraft({required this.id, required this.date, String text = ''})
-    : controller = TextEditingController(text: text);
+  _ReviewDraft({
+    required this.id,
+    required this.date,
+    String text = '',
+    this.onBlur,
+  }) : controller = TextEditingController(text: text) {
+    focusNode = FocusNode();
+    focusNode.addListener(_handleFocus);
+  }
 
   final String id;
   final String date;
   final TextEditingController controller;
+  late final FocusNode focusNode;
+  final VoidCallback? onBlur;
 
   String get text => controller.text.trim();
 
-  void dispose() => controller.dispose();
+  void _handleFocus() {
+    if (!focusNode.hasFocus) onBlur?.call();
+  }
+
+  void dispose() {
+    focusNode.removeListener(_handleFocus);
+    focusNode.dispose();
+    controller.dispose();
+  }
 }
 
 class _PendingDeletion {
@@ -72,12 +90,16 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   int _finishApproxMonth = 0;
   int _finishApproxDay = 0;
   final TextEditingController _rating = TextEditingController();
+  final FocusNode _ratingFocus = FocusNode();
   List<_ReviewDraft> _reviews = const [];
   List<String> _personalTags = const [];
   _PendingDeletion? _pendingDeletion;
   Timer? _undoTimer;
+  /// 有文本正在输入、还没失焦落库。library 刷新时据此跳过重建草稿。
   bool _dirty = false;
+  /// 正在写库：防重入，并让自己的 notifyListeners 不再触发 reload。
   bool _saving = false;
+  bool _commitQueued = false;
   bool _remapping = false;
   bool _refreshingInfo = false;
   bool _reviewsExpanded = false;
@@ -86,14 +108,17 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   void initState() {
     super.initState();
     _load();
+    _ratingFocus.addListener(_onRatingFocusChanged);
     LibraryStore.instance.addListener(_onLibraryChanged);
   }
 
   @override
   void dispose() {
     LibraryStore.instance.removeListener(_onLibraryChanged);
+    _ratingFocus.removeListener(_onRatingFocusChanged);
     _undoTimer?.cancel();
     _rating.dispose();
+    _ratingFocus.dispose();
     _pendingDeletion?.draft.dispose();
     for (final draft in _reviews) {
       draft.dispose();
@@ -122,12 +147,19 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
         : '';
     _replaceReviews([
       for (final bubble in entry.sortedReviews)
-        _ReviewDraft(id: bubble.id, date: bubble.date, text: bubble.text),
+        _ReviewDraft(
+          id: bubble.id,
+          date: bubble.date,
+          text: bubble.text,
+          onBlur: () => _commitTyping(),
+        ),
     ]);
   }
 
   void _onLibraryChanged() {
     if (!mounted) return;
+    // 自己写库触发的通知：本地编辑态已是最新，跳过重建免得打断输入。
+    if (_saving) return;
     setState(_load);
   }
 
@@ -147,9 +179,8 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => draft.dispose());
   }
 
-  void _markDirty() {
-    if (_dirty) return;
-    setState(() => _dirty = true);
+  void _onRatingFocusChanged() {
+    if (!_ratingFocus.hasFocus) _commitTyping(rating: true);
   }
 
   /// 日期默认走输入模式：直接敲 2022.1.1。
@@ -158,10 +189,10 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final picked = await _askDate(
       title: start ? '设置开始看的日期' : '设置看完的日期',
       initial: current,
+      onApprox: () => _pickApproxDate(start: start),
     );
     if (picked == null || !mounted) return;
     setState(() {
-      _dirty = true;
       // 只清掉这一项的模糊日期，另一项保持原样。
       if (start) {
         _approxYear = 0;
@@ -175,11 +206,13 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
         _finishDate = formatYmd(picked);
       }
     });
+    _persist();
   }
 
   Future<DateTime?> _askDate({
     required String title,
     required String initial,
+    required VoidCallback onApprox,
   }) async {
     final controller = TextEditingController(text: formatDotDate(initial));
     String? error;
@@ -216,12 +249,41 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                 ),
               ),
             ),
+            // 三按钮强制横排：塞进一个 Row，避免 AlertDialog 的 OverflowBar
+            // 在窄屏下自动折成竖排。
             actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('取消'),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      WidgetsBinding.instance
+                          .addPostFrameCallback((_) => onApprox());
+                    },
+                    child: const Text('记不清了'),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: submit,
+                    child: const Text('确定'),
+                  ),
+                ],
               ),
-              FilledButton(onPressed: submit, child: const Text('确定')),
             ],
           );
         },
@@ -383,30 +445,53 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
         _finishApproxDay = result.day;
         _finishDate = date;
       }
-      _dirty = true;
     });
+    _persist();
+  }
+
+  /// 清空前的通用确认弹窗：取消返回 false。
+  Future<bool> _confirmClearDate() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('确定清空这个日期吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   /// 清空「开始看」：具体日期和模糊日期一起清，另一项不动。
-  void _clearStartDate() {
+  Future<void> _clearStartDate() async {
+    if (!await _confirmClearDate() || !mounted) return;
     setState(() {
-      _dirty = true;
       _approxYear = 0;
       _approxMonth = 0;
       _approxDay = 0;
       _startDate = '';
     });
+    _persist();
   }
 
   /// 清空「看完」：具体日期和模糊日期一起清，另一项不动。
-  void _clearFinishDate() {
+  Future<void> _clearFinishDate() async {
+    if (!await _confirmClearDate() || !mounted) return;
     setState(() {
-      _dirty = true;
       _finishApproxYear = 0;
       _finishApproxMonth = 0;
       _finishApproxDay = 0;
       _finishDate = '';
     });
+    _persist();
   }
 
   Future<void> _addPersonalTag() async {
@@ -458,15 +543,15 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     }
     setState(() {
       _personalTags = [..._personalTags, tag];
-      _dirty = true;
     });
+    _persist();
   }
 
   void _removePersonalTag(String tag) {
     setState(() {
       _personalTags = _personalTags.where((item) => item != tag).toList();
-      _dirty = true;
     });
+    _persist();
   }
 
   void _addReview() {
@@ -474,13 +559,14 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final draft = _ReviewDraft(
       id: '${now.microsecondsSinceEpoch}',
       date: formatYmd(now),
+      onBlur: () => _commitTyping(),
     );
     setState(() {
       // 新日期在上、旧日期在下。
       _reviews = [draft, ..._reviews];
       _reviewsExpanded = true;
-      _dirty = true;
     });
+    _persist();
   }
 
   void _deleteReview(_ReviewDraft draft) {
@@ -488,20 +574,22 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     if (index < 0) return;
     final previous = _pendingDeletion;
     if (previous != null) {
-      // 上一条还没撤销就又删了一条：前一条直接生效。
+      // 上一条撤销窗口还没过就又删一条：前一条立即生效。
       _disposeLater(previous.draft);
+      _persist();
     }
     setState(() {
       _reviews = List<_ReviewDraft>.of(_reviews)..removeAt(index);
-      _dirty = true;
       _pendingDeletion = _PendingDeletion(draft: draft, index: index);
     });
+    // 撤销窗口内不动库，到时自动落库；撤销则写回。
     _undoTimer?.cancel();
     _undoTimer = Timer(_undoWindow, () {
       if (!mounted) return;
       final pending = _pendingDeletion;
       setState(() => _pendingDeletion = null);
       if (pending != null) _disposeLater(pending.draft);
+      _persist();
     });
   }
 
@@ -515,8 +603,8 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       list.insert(index, pending.draft);
       _reviews = list;
       _pendingDeletion = null;
-      _dirty = true;
     });
+    _persist();
   }
 
   /// 看完早于开始看。
@@ -565,27 +653,33 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     return (year: parsed.year, month: parsed.month, day: parsed.day, level: 3);
   }
 
-  Future<void> _save() async {
+  /// 实时写库：任何一项「我的记录」改动后立即落库，不再有保存按钮。
+  ///
+  /// 正在打字的半截评分（如 `8.`）解析失败时保留库里的旧值，失焦时再
+  /// 归一化显示；空简评气泡不入库。连续改动排队，避免并发写互相覆盖。
+  Future<void> _persist({bool normalizeRating = false}) async {
     final entry = _entry;
-    if (entry == null || _saving) return;
+    if (entry == null) return;
     if (_finishBeforeStart) {
-      KazumiDialog.showToast(message: '看完日期早于开始看，先改一下再保存');
+      KazumiDialog.showToast(message: '看完日期早于开始看，先改一下日期');
+      return;
+    }
+    if (_saving) {
+      _commitQueued = true;
       return;
     }
     setState(() => _saving = true);
 
-    // 空气泡不落库，顺便把草稿收缩成保存后的样子。
-    final empties = _reviews.where((draft) => draft.text.isEmpty).toList();
-    final kept = _reviews.where((draft) => draft.text.isNotEmpty).toList();
     final bubbles = [
-      for (final draft in kept)
-        ReviewBubble(id: draft.id, date: draft.date, text: draft.text),
+      for (final draft in _reviews)
+        if (draft.text.isNotEmpty)
+          ReviewBubble(id: draft.id, date: draft.date, text: draft.text),
     ];
-
-    final rating = double.tryParse(_rating.text.trim());
-    final normalizedRating = rating == null
-        ? -1.0
-        : double.parse(rating.clamp(0, 10).toStringAsFixed(1));
+    final rawRating = _rating.text.trim();
+    final parsedRating = double.tryParse(rawRating);
+    final normalizedRating = parsedRating == null
+        ? (rawRating.isEmpty ? -1.0 : entry.personalRating)
+        : double.parse(parsedRating.clamp(0, 10).toStringAsFixed(1));
     final updated = entry.copyWith(
       status: _status,
       startDate: _startDate,
@@ -603,25 +697,32 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final saved = await LibraryStore.instance.saveAnime(updated);
     if (!mounted) return;
 
-    // 保存后删除才算真正生效。
-    _undoTimer?.cancel();
-    final pending = _pendingDeletion;
-    if (pending != null) _disposeLater(pending.draft);
-    for (final draft in empties) {
-      _disposeLater(draft);
-    }
-
+    // 写库触发的通知在 _onLibraryChanged 里被 _saving 挡掉，这里手动同步
+    // 最新 entry；打字中的草稿 controller 不动，避免打断输入。
     setState(() {
       _entry = saved;
-      _reviews = kept;
-      _pendingDeletion = null;
-      _dirty = false;
       _saving = false;
-      _rating.text = saved.personalRating >= 0
-          ? saved.personalRating.toStringAsFixed(1)
-          : '';
+      if (normalizeRating) {
+        _rating.text = saved.personalRating >= 0
+            ? saved.personalRating.toStringAsFixed(1)
+            : '';
+      }
     });
-    KazumiDialog.showToast(message: '已保存');
+    if (_commitQueued) {
+      _commitQueued = false;
+      _persist();
+    }
+  }
+
+  /// 文本正在输入：暂不写库，并挡住 library 刷新以免重建草稿。
+  void _markTyping() {
+    if (!_dirty) setState(() => _dirty = true);
+  }
+
+  /// 文本失焦：标记结束并立刻写库（评分顺带归一化显示）。
+  void _commitTyping({bool rating = false}) {
+    if (_dirty) setState(() => _dirty = false);
+    _persist(normalizeRating: rating);
   }
 
   Future<void> _delete() async {
@@ -677,10 +778,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   Future<void> _remapAnime() async {
     final entry = _entry;
     if (entry == null || _remapping) return;
-    if (_dirty) {
-      KazumiDialog.showToast(message: '先保存当前改动，再重新映射');
-      return;
-    }
     final pick = await showAnimePickDialog(
       context,
       title: '重新映射到番剧',
@@ -775,10 +872,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       );
       return;
     }
-    if (_dirty) {
-      KazumiDialog.showToast(message: '先保存当前改动，再重新获取');
-      return;
-    }
     setState(() => _refreshingInfo = true);
     final detail = await BangumiApi.getBangumiInfoByID(entry.bangumiId);
     if (!mounted) return;
@@ -812,7 +905,9 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       name: name,
       nameCn: entry.titleCn,
       summary: entry.summary,
-      airDate: entry.airDate,
+      // 档案不一定存了精确首播日；空着的话信息卡会显示骨架占位符
+      // '2000-11-11'，退回年月标签更实在。
+      airDate: entry.airDate.isEmpty ? entry.airQuarterLabel : entry.airDate,
       airWeekday: entry.airWeekday,
       rank: entry.rank,
       images: {
@@ -844,40 +939,90 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       );
     }
     return Scaffold(
-      appBar: SysAppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(entry.displayTitle, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: '删除',
-            onPressed: _delete,
-            icon: const Icon(Icons.delete_outline),
-          ),
-          IconButton(
-            tooltip: entry.bangumiId > 0 ? '跳转到详情页' : '这条档案没有 Bangumi ID',
-            onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
-            icon: const Icon(Icons.open_in_new_rounded),
-          ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          // 上半部分封面模糊背景，同 Bangumi 详情页那一套。
-          // 顶边不动，只把带子往下多铺 60，接住右列第一张卡片。
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 320,
-            child: IgnorePointer(
-              child: HeaderBlurBackground(imageUrl: entry.coverUrl),
+      body: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverAppBar(
+            pinned: true,
+            floating: false,
+            snap: false,
+            scrolledUnderElevation: 0,
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            // 和 Bangumi 详情页用同一张 300 高的信息卡：kToolbarHeight + 8 的上边距
+            // + 卡片 300 + 底部 16 留白。
+            expandedHeight: kToolbarHeight + 8 + 300 + 16,
+            title: Text(entry.displayTitle, overflow: TextOverflow.ellipsis),
+            leading: IconButton(
+              onPressed: () => context.maybePop(),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            actions: [
+              KazumiMoreButton(
+                tooltip: '更多操作',
+                // AppBar 的 actions 槽位高 48，热区跟着放到 48。
+                size: 48,
+                menuChildren: [
+                  KazumiMenuItem(
+                    label: '跳转到 Bangumi 详情页',
+                    leadingIcon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
+                  ),
+                  KazumiMenuItem(
+                    label: '重新映射到番剧',
+                    leadingIcon: const Icon(Icons.sync_alt, size: 18),
+                    onPressed: _remapAnime,
+                  ),
+                  KazumiMenuItem(
+                    label: '重新获取番剧信息',
+                    leadingIcon: const Icon(Icons.refresh, size: 18),
+                    onPressed: _refreshInfo,
+                  ),
+                  const KazumiMenuDivider(),
+                  KazumiMenuItem(
+                    label: '删除这条档案',
+                    leadingIcon: const Icon(Icons.delete_outline, size: 18),
+                    destructive: true,
+                    onPressed: _delete,
+                  ),
+                ],
+              ),
+            ],
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.pin,
+              background: Stack(
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: HeaderBlurBackground(imageUrl: entry.coverUrl),
+                    ),
+                  ),
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        16,
+                        kToolbarHeight + 8,
+                        16,
+                        16,
+                      ),
+                      // 直接复用 Bangumi 详情页那张信息卡，只关掉底部按钮区
+                      // （数据库页自己就是编辑页，不该出现追番 / 跳转入口）。
+                      // 这样两页的排布和尺寸不会再各调各的。
+                      child: BangumiInfoCardV(
+                        bangumiItem: _toBangumiItem(entry),
+                        isLoading: false,
+                        showRating: entry.score > 0,
+                        showActions: false,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 840;
-              final left = _LeftPane(entry: entry);
-              final right = _RightPane(
+        ],
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final right = _RightPane(
                 entry: entry,
                 status: _status,
                 startDate: _startDate,
@@ -897,9 +1042,8 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                       )
                     : null,
                 ratingController: _rating,
-                onRatingChanged: (_) => _markDirty(),
-                onApproxStart: () => _pickApproxDate(start: true),
-                onApproxFinish: () => _pickApproxDate(start: false),
+                onRatingChanged: (_) => _markTyping(),
+                ratingFocus: _ratingFocus,
                 personalTags: _personalTags,
                 onAddTag: _addPersonalTag,
                 onRemoveTag: _removePersonalTag,
@@ -915,8 +1059,8 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                     );
                     _startDate = dates.startDate;
                     _finishDate = dates.finishDate;
-                    _dirty = true;
                   });
+                  _persist();
                 },
                 onPickStart: () => _pickDate(start: true),
                 onPickFinish: () => _pickDate(start: false),
@@ -928,182 +1072,44 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                     setState(() => _reviewsExpanded = !_reviewsExpanded),
                 onAddReview: _addReview,
                 onDeleteReview: _deleteReview,
-                onEditReview: _markDirty,
+                onEditReview: _markTyping,
                 pendingDeletion: _pendingDeletion,
                 onUndoDelete: _undoDelete,
-                dirty: _dirty,
-                saving: _saving,
-                remapping: _remapping,
-                onRemap: _remapAnime,
-                refreshing: _refreshingInfo,
-                onRefreshInfo: _refreshInfo,
-                onSave: _save,
                 diaries: LibraryStore.instance.diariesOf(entry.key),
                 onAddDiary: _addDiary,
               );
-              if (!wide) {
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [left, const SizedBox(height: 16), right],
-                  ),
-                );
-              }
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 340, child: left),
-                    const SizedBox(width: 20),
-                    Expanded(child: right),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LeftPane extends StatelessWidget {
-  const _LeftPane({required this.entry});
-
-  final AnimeEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: 3 / 4,
-            child: entry.coverSource.isEmpty
-                ? Container(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.image_not_supported_outlined,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  )
-                : EntryCover(
-                    url: entry.coverSource,
-                    emptyIconSize: 32,
-                    placeholderColor: theme.colorScheme.surfaceContainerHighest,
-                  ),
-          ),
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [right],
+            );
+          },
         ),
-        const SizedBox(height: 14),
-        Text(entry.displayTitle, style: theme.textTheme.titleLarge),
-        if (entry.subtitle.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            entry.subtitle,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _InfoChip(icon: Icons.event_outlined, text: entry.airQuarterLabel),
-            if (entry.score > 0)
-              _InfoChip(
-                icon: Icons.star_outline,
-                text: '${entry.score.toStringAsFixed(1)} 分',
-              ),
-            if (entry.rank > 0)
-              _InfoChip(
-                icon: Icons.leaderboard_outlined,
-                text: 'Rank ${entry.rank}',
-              ),
-          ],
-        ),
-        if (entry.tags.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Text('标签', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final tag in entry.tags.take(16))
-                Chip(
-                  label: Text(tag),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-            ],
-          ),
-        ],
-        // 简介放在左列最下方，超 7 行截断并可展开。
-        if (entry.summary.trim().isNotEmpty) ...[
-          const SizedBox(height: 16),
-          TonalCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('简介', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                _ExpandableSummary(text: entry.summary),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 5),
-          Text(text, style: theme.textTheme.labelMedium),
-        ],
       ),
     );
   }
 }
 
-/// 状态胶囊：圆角 + 柔和水波，替掉默认 ChoiceChip 的方形底与勾选图标。
+/// 状态图标：与顶部收藏按钮的图标保持一致。
+IconData _statusIcon(AnimeStatus status) => switch (status) {
+      AnimeStatus.watching => Icons.play_circle_outline,
+      AnimeStatus.wantToWatch => Icons.star_rounded,
+      AnimeStatus.watched => Icons.done,
+      AnimeStatus.upcoming => Icons.schedule_rounded,
+    };
+
+/// 状态胶囊：图标 + 文字，点开下拉菜单换状态。
 class _StatusPill extends StatelessWidget {
   const _StatusPill({
     required this.label,
     required this.selected,
-    required this.onTap,
+    required this.icon,
+    this.onTap,
   });
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final IconData icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1124,70 +1130,22 @@ class _StatusPill extends StatelessWidget {
         hoverColor: foreground.withValues(alpha: 0.04),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-          child: Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: foreground,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: foreground),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: foreground,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 简介：超过 7 行折叠，右下角「展开 / 收起」。
-class _ExpandableSummary extends StatefulWidget {
-  const _ExpandableSummary({required this.text});
-
-  final String text;
-
-  @override
-  State<_ExpandableSummary> createState() => _ExpandableSummaryState();
-}
-
-class _ExpandableSummaryState extends State<_ExpandableSummary> {
-  static const int _maxLines = 7;
-
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-        )..layout(maxWidth: constraints.maxWidth);
-        final lineCount = painter.computeLineMetrics().length;
-        painter.dispose();
-        final truncatable = lineCount > _maxLines;
-        final collapsed = truncatable && !_expanded;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.text,
-              style: style,
-              maxLines: collapsed ? _maxLines : null,
-              overflow: collapsed ? TextOverflow.ellipsis : null,
-            ),
-            if (truncatable)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: Text(_expanded ? '收起' : '展开'),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }
@@ -1201,9 +1159,8 @@ class _RightPane extends StatelessWidget {
     required this.startApproxLabel,
     required this.finishApproxLabel,
     required this.ratingController,
+    required this.ratingFocus,
     required this.onRatingChanged,
-    required this.onApproxStart,
-    required this.onApproxFinish,
     required this.personalTags,
     required this.onAddTag,
     required this.onRemoveTag,
@@ -1220,13 +1177,6 @@ class _RightPane extends StatelessWidget {
     required this.onEditReview,
     required this.pendingDeletion,
     required this.onUndoDelete,
-    required this.dirty,
-    required this.saving,
-    required this.remapping,
-    required this.onRemap,
-    required this.refreshing,
-    required this.onRefreshInfo,
-    required this.onSave,
     required this.diaries,
     required this.onAddDiary,
   });
@@ -1240,9 +1190,8 @@ class _RightPane extends StatelessWidget {
   final String? startApproxLabel;
   final String? finishApproxLabel;
   final TextEditingController ratingController;
+  final FocusNode ratingFocus;
   final ValueChanged<String> onRatingChanged;
-  final VoidCallback onApproxStart;
-  final VoidCallback onApproxFinish;
   final List<String> personalTags;
   final VoidCallback onAddTag;
   final ValueChanged<String> onRemoveTag;
@@ -1259,13 +1208,6 @@ class _RightPane extends StatelessWidget {
   final VoidCallback onEditReview;
   final _PendingDeletion? pendingDeletion;
   final VoidCallback onUndoDelete;
-  final bool dirty;
-  final bool saving;
-  final bool remapping;
-  final VoidCallback onRemap;
-  final bool refreshing;
-  final VoidCallback onRefreshInfo;
-  final VoidCallback onSave;
   final List<DiaryEntry> diaries;
   final VoidCallback onAddDiary;
 
@@ -1282,18 +1224,31 @@ class _RightPane extends StatelessWidget {
             children: [
               Text('我的记录', style: theme.textTheme.titleMedium),
               const SizedBox(height: 10),
-              // 状态是第一行，日期在它下面。
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final item in AnimeStatus.values)
-                    _StatusPill(
-                      label: item.label,
-                      selected: status == item,
-                      onTap: () => onStatus(item),
+              // 状态：只显示当前一个胶囊，点开下拉菜单按指定顺序选。
+              // 菜单与顶部收藏按钮同一套（KazumiMenuButton + KazumiMenuItem）。
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: 1,
+                child: KazumiMenuButton(
+                  builder: (context, toggle) => Tooltip(
+                    message: '选择状态',
+                    child: _StatusPill(
+                      label: status.label,
+                      selected: true,
+                      icon: _statusIcon(status),
+                      onTap: toggle,
                     ),
-                ],
+                  ),
+                  menuChildren: [
+                    for (final item in AnimeStatus.values)
+                      KazumiMenuItem(
+                        label: item.label,
+                        leadingIcon: Icon(_statusIcon(item), size: 18),
+                        selected: item == status,
+                        onPressed: () => onStatus(item),
+                      ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Row(
@@ -1304,6 +1259,8 @@ class _RightPane extends StatelessWidget {
                     width: 120,
                     child: TextField(
                       controller: ratingController,
+                      focusNode: ratingFocus,
+                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
                       onChanged: onRatingChanged,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
@@ -1321,8 +1278,9 @@ class _RightPane extends StatelessWidget {
                       ],
                       decoration: const InputDecoration(
                         isDense: true,
-                        hintText: '0.0 - 10.0',
-                        border: OutlineInputBorder(),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(12)),
+                        ),
                       ),
                     ),
                   ),
@@ -1338,7 +1296,6 @@ class _RightPane extends StatelessWidget {
                       value: startDate,
                       approxText: startApproxLabel,
                       onPick: onPickStart,
-                      onApprox: onApproxStart,
                       onClear: onClearStart,
                     ),
                   ),
@@ -1349,7 +1306,6 @@ class _RightPane extends StatelessWidget {
                       value: finishDate,
                       approxText: finishApproxLabel,
                       onPick: onPickFinish,
-                      onApprox: onApproxFinish,
                       onClear: onClearFinish,
                     ),
                   ),
@@ -1392,52 +1348,6 @@ class _RightPane extends StatelessWidget {
                 onAdd: onAddReview,
                 onDelete: onDeleteReview,
                 onEdit: onEditReview,
-              ),
-              const Divider(height: 28),
-              Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: remapping ? null : onRemap,
-                          icon: remapping
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.sync_alt, size: 17),
-                          label: const Text('重新映射到番剧'),
-                        ),
-                        TextButton.icon(
-                          onPressed: refreshing || entry.bangumiId <= 0
-                              ? null
-                              : onRefreshInfo,
-                          icon: refreshing
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.refresh, size: 17),
-                          label: const Text('重新获取番剧信息'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (dirty)
-                    FilledButton.tonal(
-                      onPressed: saving ? null : onSave,
-                      child: Text(saving ? '保存中…' : '保存'),
-                    ),
-                ],
               ),
             ],
           ),
@@ -1592,6 +1502,7 @@ class _ReviewBubbleTile extends StatelessWidget {
           ),
           child: TextField(
             controller: draft.controller,
+            focusNode: draft.focusNode,
             onChanged: (_) => onEdit(),
             minLines: 1,
             maxLines: null,
@@ -1740,7 +1651,6 @@ class _DateField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onPick,
-    required this.onApprox,
     required this.onClear,
     this.approxText,
   });
@@ -1749,8 +1659,6 @@ class _DateField extends StatelessWidget {
   final String value;
   final VoidCallback onPick;
 
-  /// 打开「记不清了」弹窗；每个日期各管各的。
-  final VoidCallback onApprox;
   final VoidCallback onClear;
 
   /// 非 null 表示这项是模糊日期，直接显示这句话。
@@ -1793,35 +1701,6 @@ class _DateField extends StatelessWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  // 记不清了入口：每个日期框各一个，点它不会触发外层选日期。
-                  InkWell(
-                    onTap: onApprox,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 2,
-                        vertical: 2,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.help_outline,
-                            size: 12,
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            approxText == null ? '记不清了' : '重新填写',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1832,11 +1711,22 @@ class _DateField extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               )
             else
-              IconButton(
-                tooltip: '清空',
-                visualDensity: VisualDensity.compact,
-                onPressed: onClear,
-                icon: const Icon(Icons.close, size: 16),
+              Tooltip(
+                message: '清空',
+                child: InkWell(
+                  onTap: onClear,
+                  borderRadius: BorderRadius.circular(12),
+                  // 与未填写时的日历图标同占 18×18，避免两种状态框高不同。
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Icon(
+                      Icons.close,
+                      size: 16,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

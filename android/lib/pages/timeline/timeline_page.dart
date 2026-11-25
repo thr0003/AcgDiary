@@ -3,18 +3,18 @@ import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
-import 'package:acg_diary/bean/card/bangumi_timeline_card.dart';
+import 'package:acg_diary/bean/card/bangumi_cover_tile.dart';
 import 'package:acg_diary/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:acg_diary/bean/dialog/material_bottom_sheet.dart';
 import 'package:acg_diary/bean/widget/bangumi_mirror_error_widget.dart';
 import 'package:acg_diary/bean/widget/content_section.dart';
+import 'package:acg_diary/bean/widget/cover_wall.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/bean/widget/split_list_row.dart';
 import 'package:acg_diary/bean/widget/state_presentation.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/pages/timeline/timeline_controller.dart';
-import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/anime_season.dart';
 
 part 'timeline_options.dart';
@@ -31,12 +31,10 @@ class TimelinePage extends StatefulWidget {
 
 class _TimelinePageState extends State<TimelinePage> {
   TimelineController get _controller => widget.controller;
-  late final bool _showRating;
 
   @override
   void initState() {
     super.initState();
-    _showRating = GStorage.getSetting(SettingsKeys.showRating);
     if (_controller.bangumiCalendar.isEmpty) {
       _controller.loadSeason(_controller.selectedDate);
     }
@@ -164,10 +162,8 @@ class _TimelinePageState extends State<TimelinePage> {
           1280.0,
         );
         final inset = (constraints.maxWidth - contentWidth) / 2;
-        final minCardWidth = scaler.scale(16) > 24 ? 440.0 : 340.0;
-        final columns = ((contentWidth + 12) / (minCardWidth + 12))
-            .floor()
-            .clamp(1, 3);
+        // 与数据库 / 年鉴同一套封面墙网格（手机竖屏保底三列）。
+        final metrics = CoverWallMetrics.of(contentWidth);
         return Observer(
           builder: (context) {
             final loading = _controller.isLoading;
@@ -278,10 +274,8 @@ class _TimelinePageState extends State<TimelinePage> {
                                   context,
                                   day: day,
                                   items: calendar[day],
-                                  watchingIds: watchingIds,
-                                  columns: columns,
+                                  metrics: metrics,
                                   inset: inset,
-                                  compact: narrowPortrait,
                                 ),
                             ],
                           ),
@@ -410,15 +404,9 @@ class _TimelinePageState extends State<TimelinePage> {
     BuildContext context, {
     required int day,
     required List<BangumiItem> items,
-    required Set<int> watchingIds,
-    required int columns,
+    required CoverWallMetrics metrics,
     required double inset,
-    required bool compact,
   }) {
-    final cardHeight = BangumiTimelineCard.heightFor(
-      MediaQuery.textScalerOf(context),
-      compact: compact,
-    );
     final rawCalendar = _controller.bangumiCalendar;
     final filteredOut = day < rawCalendar.length && rawCalendar[day].isNotEmpty;
     return _TimelineScrollView(
@@ -445,27 +433,19 @@ class _TimelinePageState extends State<TimelinePage> {
             ),
           )
         else
-          SliverPadding(
+          // 与数据库封面墙一致：封面 + 两行标题，三列起步。
+          SliverCoverWall(
+            metrics: metrics,
             padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                mainAxisExtent: cardHeight,
-              ),
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final item = items[index];
-                return BangumiTimelineCard(
-                  key: ValueKey(item.id),
-                  bangumiItem: item,
-                  compact: compact,
-                  showRating: _showRating,
-                  isWatching: watchingIds.contains(item.id),
-                  onTap: () => context.pushNamed('/info/', arguments: item),
-                );
-              }, childCount: items.length),
-            ),
+            itemCount: items.length,
+            itemBuilder: (context, index, metrics) {
+              final item = items[index];
+              return BangumiCoverTile(
+                item: item,
+                metrics: metrics,
+                onTap: () => context.pushNamed('/info/', arguments: item),
+              );
+            },
           ),
       ],
     );

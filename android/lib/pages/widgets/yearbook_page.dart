@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
-import 'package:acg_diary/bean/card/network_img_layer.dart';
+import 'package:acg_diary/bean/card/bangumi_cover_tile.dart';
 import 'package:acg_diary/bean/widget/bangumi_mirror_error_widget.dart';
+import 'package:acg_diary/bean/widget/cover_wall.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/logging/logger.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 /// 年鉴：给定年 + 季度首月（1 / 4 / 7 / 10），拉 Bangumi 全量新番铺照片墙。
 ///
@@ -125,6 +127,7 @@ class _YearbookPageState extends State<YearbookPage> {
       tooltip: '选择年份',
       initialValue: _year,
       position: PopupMenuPosition.under,
+      borderRadius: BorderRadius.circular(kTapFeedbackRadius),
       padding: EdgeInsets.zero,
       elevation: 0,
       color: Colors.transparent,
@@ -201,7 +204,7 @@ class _YearbookPageState extends State<YearbookPage> {
                   padding: EdgeInsets.fromLTRB(inset, 4, inset, 0),
                   child: _buildHeader(theme),
                 ),
-                Expanded(child: _buildBody(inset, contentWidth)),
+                Expanded(child: _buildBody(inset)),
               ],
             );
           },
@@ -272,7 +275,7 @@ class _YearbookPageState extends State<YearbookPage> {
     );
   }
 
-  Widget _buildBody(double inset, double contentWidth) {
+  Widget _buildBody(double inset) {
     if (_failed) {
       return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -293,26 +296,17 @@ class _YearbookPageState extends State<YearbookPage> {
       );
     }
 
-    // 与数据库封面墙完全同一套网格参数：列宽按 168 切、列间距 12、行间距 14，
-    // 封面 158 : 245 等比缩放，标题两行 + 上下留白共 47。
-    // 注意 contentWidth 已扣掉左右各 16 的内边距，算列数要补回 32，
-    // 这样列数与格子宽度才能和数据库逐像素一致。
-    const crossSpacing = 12.0;
-    final columns = ((contentWidth + 32) / 168).floor().clamp(2, 8);
-    final cellWidth = (contentWidth - crossSpacing * (columns - 1)) / columns;
-    final coverHeight = cellWidth * 245 / 158;
-    return GridView.builder(
+    // 与数据库封面墙共用 [CoverWall]：同一套列宽 / 行距，手机竖屏保底三列。
+    return CoverWall(
       padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        mainAxisSpacing: 14,
-        crossAxisSpacing: crossSpacing,
-        mainAxisExtent: coverHeight + 47,
-      ),
       itemCount: _items.length,
-      itemBuilder: (context, index) {
+      itemBuilder: (context, index, metrics) {
         final item = _items[index];
-        return _YearbookCell(item: item, coverHeight: coverHeight);
+        return BangumiCoverTile(
+          item: item,
+          metrics: metrics,
+          onTap: () => context.pushNamed('/info/', arguments: item),
+        );
       },
     );
   }
@@ -514,68 +508,6 @@ class _MonthChip extends StatelessWidget {
             fontWeight: selected ? FontWeight.w600 : null,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _YearbookCell extends StatelessWidget {
-  const _YearbookCell({required this.item, required this.coverHeight});
-
-  final BangumiItem item;
-  final double coverHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final url = item.images['large'] ?? item.images['common'] ?? '';
-    final title = item.nameCn.trim().isEmpty ? item.name : item.nameCn;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => context.pushNamed('/info/', arguments: item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              height: coverHeight,
-              width: double.infinity,
-              child: url.trim().isEmpty
-                  ? ColoredBox(
-                      color: colors.surfaceContainerHigh,
-                      child: Icon(
-                        Icons.image_not_supported_outlined,
-                        size: 20,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    )
-                  : NetworkImgLayer(
-                      src: url,
-                      width: coverHeight * 3 / 4,
-                      height: coverHeight,
-                      fit: BoxFit.cover,
-                      borderRadius: BorderRadius.zero,
-                    ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 13,
-                height: 1.2,
-                fontWeight: FontWeight.w500,
-                color: colors.onSurface,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

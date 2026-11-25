@@ -1,5 +1,7 @@
 import 'package:flutter_modular/flutter_modular.dart';
 
+import 'package:acg_diary/pages/timeline/timeline_controller.dart';
+import 'package:acg_diary/pages/timeline/timeline_page.dart';
 import 'package:acg_diary/pages/widgets/award_edit_page.dart';
 import 'package:acg_diary/pages/widgets/award_list_page.dart';
 import 'package:acg_diary/pages/widgets/award_poster_page.dart';
@@ -22,6 +24,12 @@ final widgetsModule = createModule(
       ..route(
         '/yearbook',
         child: (context, state) => const YearbookPage(),
+      )
+      /// 时间表已从侧栏收敛到小组件，作为独立页打开（不再套 tab 壳）。
+      ..route(
+        '/timeline',
+        child: (context, state) =>
+            TimelinePage(controller: inject<TimelineController>()),
       )
       ..route(
         '/reminders',

@@ -58,7 +58,9 @@ final tabModule = createModule(
             ..module(animeModule)
             ..module(planModule)
             ..module(timelineModule)
-            ..module(widgetsModule);
+            ..module(widgetsModule)
+            // 设置也是 tab 之一：挂在壳内，侧栏 / 底栏不会消失。
+            ..module(settingsModule);
         },
       );
   },
@@ -102,7 +104,6 @@ final indexModule = createModule(
         transition: _imagePreviewTransition,
       )
       ..module(infoModule)
-      ..module(searchModule)
-      ..module(settingsModule);
+      ..module(searchModule);
   },
 );

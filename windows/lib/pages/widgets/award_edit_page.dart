@@ -6,6 +6,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/widgets/award_project.dart';
@@ -437,23 +438,21 @@ class _AwardRow extends StatelessWidget {
                           ),
                   ),
                   if (!sorting)
-                    PopupMenuButton<_AwardRowAction>(
-                      tooltip: '更多',
-                      position: PopupMenuPosition.under,
-                      onSelected: onAction,
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: _AwardRowAction.rename,
-                          child: Text('修改奖项名'),
+                    KazumiMoreButton(
+                      menuChildren: [
+                        KazumiMenuItem(
+                          label: '修改奖项名',
+                          onPressed: () => onAction(_AwardRowAction.rename),
                         ),
-                        PopupMenuItem(
-                          value: _AwardRowAction.sort,
-                          child: Text('排序'),
+                        KazumiMenuItem(
+                          label: '排序',
+                          onPressed: () => onAction(_AwardRowAction.sort),
                         ),
-                        PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: _AwardRowAction.delete,
-                          child: Text('删除'),
+                        const KazumiMenuDivider(),
+                        KazumiMenuItem(
+                          label: '删除',
+                          destructive: true,
+                          onPressed: () => onAction(_AwardRowAction.delete),
                         ),
                       ],
                     ),

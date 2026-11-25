@@ -243,12 +243,11 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
     }
   }
 
-  Future<void> _saveAndClose({bool finish = false}) async {
-    final ok = await _save(finish: finish);
+  /// 唯一的保存出口：保存并标记完成。原来的「保存」按钮已去掉，避免和它重复。
+  Future<void> _saveAndClose() async {
+    final ok = await _save(finish: true);
     if (!ok || !mounted) return;
-    if (finish) {
-      KazumiDialog.showToast(message: '已标记为完成');
-    }
+    KazumiDialog.showToast(message: '已标记为完成');
     context.pop();
   }
 
@@ -286,19 +285,13 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
       appBar: SysAppBar(
         title: Text(_existing == null ? '写日记' : '编辑日记'),
         actions: [
+          // 保存和下面那个「完成」重复，只留「完成」；删除随之成为最右一个操作。
           if (_existing != null)
             IconButton(
               tooltip: '删除',
               onPressed: _delete,
               icon: const Icon(Icons.delete_outline),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: TextButton(
-              onPressed: _saving ? null : () => _saveAndClose(),
-              child: const Text('保存'),
-            ),
-          ),
         ],
       ),
       body: SafeArea(
@@ -407,15 +400,6 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
                             border: OutlineInputBorder(),
                           ),
                         ),
-                        if (_linkedAnimes.isEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '关联番剧后，才能把它的「简评」导入正文。',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -455,36 +439,13 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  _section(
-                    theme,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _finishedAt == 0 ? '还没标记完成' : '已完成',
-                                style: theme.textTheme.labelMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _timeLine(),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FilledButton.icon(
-                          onPressed: _saving
-                              ? null
-                              : () => _saveAndClose(finish: true),
-                          icon: const Icon(Icons.check, size: 18),
-                          label: const Text('完成'),
-                        ),
-                      ],
+                  // Windows 内容够宽，这一行不用再套一张卡片底，按钮直接排右下。
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : () => _saveAndClose(),
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('完成'),
                     ),
                   ),
                 ],
@@ -494,18 +455,6 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
         ),
       ),
     );
-  }
-
-  String _timeLine() {
-    final started = _startedAt == 0
-        ? '—'
-        : formatDateTimeMinute(DateTime.fromMillisecondsSinceEpoch(_startedAt));
-    final finished = _finishedAt == 0
-        ? '—'
-        : formatDateTimeMinute(
-            DateTime.fromMillisecondsSinceEpoch(_finishedAt),
-          );
-    return '开写 $started　完成 $finished';
   }
 
   Widget _section(ThemeData theme, {required Widget child}) {

@@ -17,11 +17,16 @@ class BangumiInfoCardV extends StatefulWidget {
     required this.bangumiItem,
     required this.isLoading,
     required this.showRating,
+    this.showActions = true,
   });
 
   final BangumiItem bangumiItem;
   final bool isLoading;
   final bool showRating;
+
+  /// 底部的追番按钮和「跳转到数据库编辑」。
+  /// 数据库详情页自己就是编辑页，不需要这两个入口，传 false 只留信息部分。
+  final bool showActions;
 
   @override
   State<BangumiInfoCardV> createState() => _BangumiInfoCardVState();
@@ -165,129 +170,155 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                 ),
                 SizedBox(width: 16),
                 Flexible(
-                  child: Skeletonizer(
-                    enabled: widget.isLoading,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Shrink under large system font so the collect button
-                        // stays inside the fixed-height card.
-                        Flexible(
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.topLeft,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('放送开始:'),
-                                  Text(
-                                    widget.bangumiItem.airDate == ''
-                                        ? '2000-11-11' // Skeleton Loader 占位符
-                                        : widget.bangumiItem.airDate,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                    ),
-                                  ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    widget.showRating
-                                        ? '${widget.bangumiItem.votes} 人评分:'
-                                        : '*** 人评分:',
-                                  ),
-                                  if (widget.isLoading)
-                                    // Skeleton Loader 占位符
-                                    Text(
-                                      '10.0 ********',
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
-                                      ),
-                                    ),
-                                  if (!widget.isLoading)
-                                    Row(
+                  // 右列宽度和左侧封面各占一半，封面按 3:4 排。把右列高度收到
+                  // 封面高度，底部按钮的下沿才能和封面下沿齐平；卡片高度是写死的，
+                  // 不这样收就会封面下面空一截、按钮却压到卡片底。
+                  child: LayoutBuilder(
+                    builder: (context, colBox) {
+                      final coverHeight = (colBox.maxWidth / 0.65)
+                          .clamp(0.0, colBox.maxHeight)
+                          .toDouble();
+                      return SizedBox(
+                        height: coverHeight,
+                        child: Skeletonizer(
+                          enabled: widget.isLoading,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Shrink under large system font so the collect button
+                              // stays inside the fixed-height card.
+                              Flexible(
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.topLeft,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
+                                        Text('放送开始:'),
                                         Text(
-                                          widget.showRating
-                                              ? '${widget.bangumiItem.ratingScore}'
-                                              : '***',
+                                          widget.bangumiItem.airDate == ''
+                                              ? '2000-11-11' // Skeleton Loader 占位符
+                                              : widget.bangumiItem.airDate,
                                           style: TextStyle(
-                                            fontSize: 16,
+                                            fontSize: 20,
                                             fontWeight: FontWeight.bold,
                                             color: Theme.of(
                                               context,
                                             ).colorScheme.primary,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
-                                        RatingBarIndicator(
-                                          itemCount: 5,
-                                          rating: widget.showRating
-                                              ? widget.bangumiItem.ratingScore
-                                                        .toDouble() /
-                                                    2
-                                              : 0,
-                                          itemBuilder: (context, index) => Icon(
-                                            Icons.star_rounded,
+                                        SizedBox(height: 8),
+                                        Text(
+                                          widget.showRating
+                                              ? '${widget.bangumiItem.votes} 人评分:'
+                                              : '*** 人评分:',
+                                        ),
+                                        if (widget.isLoading)
+                                          // Skeleton Loader 占位符
+                                          Text(
+                                            '10.0 ********',
+                                            style: TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.bold,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.primary,
+                                            ),
+                                          ),
+                                        if (!widget.isLoading)
+                                          Row(
+                                            children: [
+                                              Text(
+                                                widget.showRating
+                                                    ? '${widget.bangumiItem.ratingScore}'
+                                                    : '***',
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              RatingBarIndicator(
+                                                itemCount: 5,
+                                                rating: widget.showRating
+                                                    ? widget.bangumiItem.ratingScore
+                                                              .toDouble() /
+                                                          2
+                                                    : 0,
+                                                itemBuilder: (context, index) => Icon(
+                                                  Icons.star_rounded,
+                                                  color: Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary,
+                                                ),
+                                                itemSize: 20.0,
+                                              ),
+                                            ],
+                                          ),
+                                        SizedBox(height: 8),
+                                        Text('Bangumi Ranked:'),
+                                        Text(
+                                          widget.showRating
+                                              ? '#${widget.bangumiItem.rank}'
+                                              : '***',
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
                                             color: Theme.of(
                                               context,
                                             ).colorScheme.primary,
                                           ),
-                                          itemSize: 20.0,
                                         ),
                                       ],
                                     ),
-                                  SizedBox(height: 8),
-                                  Text('Bangumi Ranked:'),
-                                  Text(
-                                    widget.showRating
-                                        ? '#${widget.bangumiItem.rank}'
-                                        : '***',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                    ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 136,
-                                height: 40,
-                                child: CollectButton.extend(
-                                  bangumiItem: widget.bangumiItem,
                                 ),
                               ),
-                              // 已入库的番剧才多出这个入口。
-                              _JumpToLibraryButton(
-                                bangumiId: widget.bangumiItem.id,
-                              ),
+                              // 手机上右侧这一列只有 150 上下，横排两个按钮会被
+                              // FittedBox 缩得又小又挤；改成上下堆叠、各占满列宽，
+                              // 高度和字号都能给足。
+                              //
+                              // 高度写死两行（40 + 8 + 40）：未入库时只有一个按钮，
+                              // 若让它按内容收缩，上面那栏信息能分到的高度就多出 48，
+                              // FittedBox 会把它放大一档 —— 入库前后字号就会跳一下。
+                              // 固定后两种状态都按两行算，按钮也始终贴着底部。
+                              //
+                              // 数据库详情页复用这张卡时传 showActions: false，
+                              // 它自己就是编辑页，不需要追番和跳转入口。
+                              if (widget.showActions)
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 88,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      SizedBox(
+                                        height: 40,
+                                        child: CollectButton.extend(
+                                          bangumiItem: widget.bangumiItem,
+                                        ),
+                                      ),
+                                      // 已入库的番剧才多出这个入口。
+                                      _JumpToLibraryButton(
+                                        bangumiId: widget.bangumiItem.id,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
                 if (widget.showRating &&
@@ -304,7 +335,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
   }
 }
 
-/// 追番按钮右侧的「跳转到数据库编辑」：只在当前番剧已入库时出现。
+/// 追番按钮下方的「跳转到数据库编辑」：只在当前番剧已入库时出现。
 class _JumpToLibraryButton extends StatelessWidget {
   const _JumpToLibraryButton({required this.bangumiId});
 
@@ -318,20 +349,23 @@ class _JumpToLibraryButton extends StatelessWidget {
         final entry = LibraryStore.instance.animeByBangumiId(bangumiId);
         if (entry == null) return const SizedBox.shrink();
         return Padding(
-          padding: const EdgeInsets.only(left: 10),
+          // 上面那个按钮自己占满一行，这里只补两行之间的间距。
+          padding: const EdgeInsets.only(top: 8),
           child: SizedBox(
             height: 40,
             child: FilledButton.tonalIcon(
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                // 字号跟着上面那个 CollectButton 走（FilledButton 默认的
+                // labelLarge），别单独写小一号，否则两个按钮一眼就能看出字不一样大。
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 visualDensity: VisualDensity.compact,
               ),
               onPressed: () => context.pushNamed(
                 '/animeDetail/',
                 arguments: AnimeDetailArgs(key: entry.key),
               ),
-              icon: const Icon(Icons.storage_outlined, size: 16),
-              label: const Text('跳转到数据库编辑', style: TextStyle(fontSize: 12)),
+              icon: const Icon(Icons.storage_outlined, size: 18),
+              label: const Text('跳转到数据库编辑'),
             ),
           ),
         );

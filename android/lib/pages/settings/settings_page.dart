@@ -37,13 +37,13 @@ const List<_SettingsGroup> _settingsGroups = [
         label: '外观设置',
         description: '主题、配色与字体',
         icon: Icons.palette_rounded,
-        path: '/settings/theme',
+        path: '/tab/settings/theme',
       ),
       _SettingsCategory(
         label: '界面设置',
         description: '启动页、窗口行为与展示信息',
         icon: Icons.pages_rounded,
-        path: '/settings/interface',
+        path: '/tab/settings/interface',
       ),
     ],
   ),
@@ -54,7 +54,7 @@ const List<_SettingsGroup> _settingsGroups = [
         label: '数据与备份',
         description: '导入导出与 WebDAV 同步',
         icon: Icons.cloud_sync_rounded,
-        path: '/settings/data',
+        path: '/tab/settings/data',
       ),
     ],
   ),
@@ -65,13 +65,13 @@ const List<_SettingsGroup> _settingsGroups = [
         label: '存储与日志',
         description: '图片缓存与错误日志',
         icon: Icons.storage_rounded,
-        path: '/settings/storage',
+        path: '/tab/settings/storage',
       ),
       _SettingsCategory(
         label: '关于',
         description: '版本与开源信息',
         icon: Icons.info_outline_rounded,
-        path: '/settings/about',
+        path: '/tab/settings/about',
       ),
     ],
   ),
@@ -84,8 +84,8 @@ bool _isWithinPath(String location, String path) =>
     location == path || location.startsWith('$path/');
 
 String _categoryPath(String location) {
-  if (location == '/settings') {
-    return '/settings/theme';
+  if (location == '/tab/settings') {
+    return '/tab/settings/theme';
   }
   for (final group in _settingsGroups) {
     for (final category in group.categories) {
@@ -119,7 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String get _selectedCategoryPath => _categoryPath(_location);
   bool get _isSecondaryRoute =>
-      _location != '/settings' && _location != _selectedCategoryPath;
+      _location != '/tab/settings' && _location != _selectedCategoryPath;
 
   @override
   void didUpdateWidget(covariant SettingsPage oldWidget) {
@@ -174,12 +174,8 @@ class _SettingsPageState extends State<SettingsPage> {
       return NavigatorPopHandler<Object?>(
         onPopWithResult: (_) => _goBack(),
         child: Scaffold(
-          appBar: wide
-              ? SysAppBar(
-                  title: const Text('设置'),
-                  leading: BackButton(onPressed: _exitSettings),
-                )
-              : null,
+          // 设置现在是壳内的 tab，侧栏 / 底栏一直在，标题栏不再需要返回箭头。
+          appBar: wide ? SysAppBar(title: const Text('设置')) : null,
           body: SafeArea(
             top: false,
             child: Row(
@@ -234,12 +230,7 @@ class SettingsIndexPage extends StatelessWidget {
       return const ThemeSettingsPage();
     }
     return Scaffold(
-      appBar: SysAppBar(
-        title: const Text('设置'),
-        leading: BackButton(onPressed: () {
-          if (!context.maybePop()) context.navigate('/tab/diary');
-        }),
-      ),
+      appBar: SysAppBar(title: const Text('设置')),
       body: _SettingsMenu(
         wide: false,
         onSelect: (path) => _SettingsCategorySelected(path).dispatch(context),

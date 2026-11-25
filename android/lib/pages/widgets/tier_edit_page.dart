@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/widgets/tier_list_project.dart';
@@ -478,34 +479,26 @@ class _TierRow extends StatelessWidget {
                       onItemTap: onItemTap,
                     ),
                   ),
-                  PopupMenuButton<String>(
+                  KazumiMoreButton(
                     tooltip: '档位操作',
-                    position: PopupMenuPosition.under,
-                    padding: EdgeInsets.zero,
+                    // 档位行很矮，热区收到 28，图标跟着降到 18。
+                    size: 28,
                     iconSize: 18,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    icon: Icon(
-                      Icons.more_vert,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'color':
-                          onChangeColor();
-                        case 'insert':
-                          onInsertBelow();
-                        case 'delete':
-                          onDelete();
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'color', child: Text('改颜色')),
-                      PopupMenuItem(value: 'insert', child: Text('下方插入')),
-                      PopupMenuDivider(),
-                      PopupMenuItem(value: 'delete', child: Text('删除')),
+                    menuChildren: [
+                      KazumiMenuItem(
+                        label: '改颜色',
+                        onPressed: onChangeColor,
+                      ),
+                      KazumiMenuItem(
+                        label: '下方插入',
+                        onPressed: onInsertBelow,
+                      ),
+                      const KazumiMenuDivider(),
+                      KazumiMenuItem(
+                        label: '删除',
+                        destructive: true,
+                        onPressed: onDelete,
+                      ),
                     ],
                   ),
                 ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
+import 'package:acg_diary/bean/widget/cover_wall.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_sort.dart';
@@ -34,6 +35,7 @@ class _AnimePageState extends State<AnimePage> {
   final TextEditingController _search = TextEditingController();
   final Set<String> _tagFilter = {};
   bool _tagFilterAll = false;
+  bool _searchOpen = false;
   bool _syncing = false;
   bool _adding = false;
 
@@ -180,6 +182,112 @@ class _AnimePageState extends State<AnimePage> {
     }
   }
 
+  /// 统计在左、按钮在右的一行。按钮从左到右：标签、升降序、排序、视图、搜索，
+  /// 搜索固定压在最右边（从右往左第一个）。
+  Widget _buildToolbar(BuildContext context, int count) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Row(
+      children: [
+        Text(
+          '共 $count 部',
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const Spacer(),
+        _TagFilterButton(
+          usage: LibraryStore.instance.personalTagUsage,
+          selected: _tagFilter,
+          matchAll: _tagFilterAll,
+          onToggle: (tag) {
+            setState(() {
+              if (!_tagFilter.remove(tag)) _tagFilter.add(tag);
+            });
+          },
+          onMatchAllChanged: (value) {
+            setState(() => _tagFilterAll = value);
+          },
+          onClear: () => setState(_tagFilter.clear),
+        ),
+        const SizedBox(width: 6),
+        _DirectionPill(ascending: _ascending, onPressed: _toggleDirection),
+        const SizedBox(width: 6),
+        _SortPill(value: _sort, onChanged: _setSort),
+        const SizedBox(width: 6),
+        _ViewPill(value: _view, onChanged: _setView),
+        const SizedBox(width: 6),
+        _ToolButton(
+          icon: Icons.search_rounded,
+          tooltip: '搜索',
+          onTap: () => setState(() => _searchOpen = true),
+        ),
+      ],
+    );
+  }
+
+  /// 搜索展开态：整行换成输入框 + 收起按钮。
+  Widget _buildSearchField(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _search,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            style: theme.textTheme.bodyMedium,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '搜索数据库',
+              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 9),
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 38,
+                minHeight: 38,
+              ),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () {
+                        _search.clear();
+                        setState(() {});
+                      },
+                    ),
+              suffixIconConstraints: const BoxConstraints(
+                minWidth: 34,
+                minHeight: 34,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: colors.outlineVariant),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        _ToolButton(
+          icon: Icons.close_rounded,
+          tooltip: '收起搜索',
+          onTap: () {
+            // 收起时清掉关键词：否则筛选还在生效，界面上却看不到输入。
+            _search.clear();
+            setState(() => _searchOpen = false);
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -225,67 +333,14 @@ class _AnimePageState extends State<AnimePage> {
           children: [
             _StatusTabs(selected: _status, onSelected: _setStatus),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // 窗口窄的时候搜索框跟着缩，避免整行溢出。
-                  final narrow = constraints.maxWidth < 860;
-                  final searchWidth = narrow ? 150.0 : 260.0;
-                  return Row(
-                    children: [
-                      // 搜索框固定宽度，右侧留白给排序控件，不再占满整行。
-                      SizedBox(
-                        width: searchWidth,
-                        child: TextField(
-                          controller: _search,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: '搜索数据库',
-                            prefixIcon: const Icon(Icons.search, size: 18),
-                            suffixIcon: _search.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(Icons.close, size: 16),
-                                    onPressed: () {
-                                      _search.clear();
-                                      setState(() {});
-                                    },
-                                  ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      _TagFilterButton(
-                        usage: LibraryStore.instance.personalTagUsage,
-                        selected: _tagFilter,
-                        matchAll: _tagFilterAll,
-                        compact: narrow,
-                        onToggle: (tag) {
-                          setState(() {
-                            if (!_tagFilter.remove(tag)) _tagFilter.add(tag);
-                          });
-                        },
-                        onMatchAllChanged: (value) {
-                          setState(() => _tagFilterAll = value);
-                        },
-                        onClear: () => setState(_tagFilter.clear),
-                      ),
-                      const SizedBox(width: 8),
-                      _DirectionPill(
-                        ascending: _ascending,
-                        onPressed: _toggleDirection,
-                      ),
-                      const SizedBox(width: 8),
-                      _SortPill(value: _sort, onChanged: _setSort),
-                      const SizedBox(width: 8),
-                      _ViewPill(value: _view, onChanged: _setView),
-                    ],
-                  );
-                },
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              // 顶部一行：左边统计，右边一排单按钮（标签 / 升降序 / 排序 / 视图），
+              // 搜索按钮钉在最右边；点开搜索后整行换成输入框。
+              child: SizedBox(
+                height: 42,
+                child: _searchOpen
+                    ? _buildSearchField(context)
+                    : _buildToolbar(context, entries.length),
               ),
             ),
             Expanded(
@@ -344,45 +399,25 @@ class _StatusTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final items = <(AnimeStatus?, String, int)>[
-      for (final status in AnimeStatus.tabOrder)
-        (status, status.label, LibraryStore.instance.countOf(status)),
-      (null, '全部', LibraryStore.instance.allAnime.length),
+    final items = <(AnimeStatus?, String)>[
+      for (final status in AnimeStatus.tabOrder) (status, status.label),
+      (null, '全部'),
     ];
-    final current = items.firstWhere((item) => item.$1 == selected);
     return SizedBox(
       height: 46,
-      child: Padding(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
-            // 窄窗口下这一排自己横向滚动，右侧统计始终钉在最右边。
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < items.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      _StatusTabChip(
-                        label: items[i].$2,
-                        selected: selected == items[i].$1,
-                        onTap: () => onSelected(items[i].$1),
-                      ),
-                    ],
-                  ],
-                ),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              _StatusTabChip(
+                label: items[i].$2,
+                selected: selected == items[i].$1,
+                onTap: () => onSelected(items[i].$1),
               ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              '共 ${current.$3} 部',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            ],
           ],
         ),
       ),
@@ -442,7 +477,6 @@ class _TagFilterButton extends StatelessWidget {
     required this.onToggle,
     required this.onMatchAllChanged,
     required this.onClear,
-    required this.compact,
   });
 
   final List<({String tag, int count})> usage;
@@ -451,7 +485,6 @@ class _TagFilterButton extends StatelessWidget {
   final ValueChanged<String> onToggle;
   final ValueChanged<bool> onMatchAllChanged;
   final VoidCallback onClear;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -573,54 +606,13 @@ class _TagFilterButton extends StatelessWidget {
         ),
       ],
       builder: (context, controller, child) {
-        return InkWell(
-          onTap: () => controller.isOpen ? controller.close() : controller.open(),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: active ? colors.primary : colors.outlineVariant,
-              ),
-              color: active
-                  ? colors.primaryContainer.withValues(alpha: 0.35)
-                  : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.label_outline,
-                  size: 16,
-                  color: active ? colors.primary : colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                if (compact)
-                  if (active)
-                    Text(
-                      '${selected.length}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink()
-                else
-                  Text(
-                    active ? '标签 ${selected.length}' : '标签筛选',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: active ? colors.primary : colors.onSurfaceVariant,
-                    ),
-                  ),
-                Icon(
-                  Icons.arrow_drop_down,
-                  size: 18,
-                  color: active ? colors.primary : colors.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
+        return _ToolButton(
+          icon: Icons.label_outline_rounded,
+          tooltip: active ? '标签筛选（已选 ${selected.length} 个）' : '标签筛选',
+          active: active,
+          badge: active,
+          onTap: () =>
+              controller.isOpen ? controller.close() : controller.open(),
         );
       },
     );
@@ -672,13 +664,13 @@ class _SortPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _MenuPill<AnimeSort>(
-      label: value.label,
+    return _ToolMenu<AnimeSort>(
+      icon: Icons.sort_rounded,
+      name: '排序',
       selected: value,
       values: AnimeSort.values,
       labelOf: (item) => item.label,
       onChanged: onChanged,
-      icon: Icons.sort_rounded,
     );
   }
 }
@@ -692,40 +684,12 @@ class _DirectionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Tooltip(
-      message: ascending ? '当前升序，点击改为降序' : '当前降序，点击改为升序',
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                ascending
-                    ? Icons.arrow_upward_rounded
-                    : Icons.arrow_downward_rounded,
-                size: 16,
-                color: colors.onSurfaceVariant,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                ascending ? '升序' : '降序',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _ToolButton(
+      icon: ascending
+          ? Icons.arrow_upward_rounded
+          : Icons.arrow_downward_rounded,
+      tooltip: ascending ? '当前升序，点击改为降序' : '当前降序，点击改为升序',
+      onTap: onPressed,
     );
   }
 }
@@ -738,94 +702,154 @@ class _ViewPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _MenuPill<AnimeView>(
-      label: value.label,
-      selected: value,
-      values: AnimeView.values,
-      labelOf: (item) => item.label,
-      onChanged: onChanged,
+    return _ToolMenu<AnimeView>(
       icon: switch (value) {
         AnimeView.grid => Icons.grid_view_rounded,
         AnimeView.list => Icons.view_list_rounded,
         AnimeView.detail => Icons.table_rows_rounded,
       },
+      name: '视图',
+      selected: value,
+      values: AnimeView.values,
+      labelOf: (item) => item.label,
+      onChanged: onChanged,
     );
   }
 }
 
-/// 带选中圆点的单选菜单。
-class _MenuPill<T> extends StatelessWidget {
-  const _MenuPill({
-    required this.label,
+/// 工具栏单按钮：38 × 38、10 圆角描边，水波/悬停高亮都裁成同一个圆角矩形。
+class _ToolButton extends StatelessWidget {
+  const _ToolButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.badge = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+
+  /// 右上角一个小圆点，表示「这个按钮上有筛选/状态」。
+  final bool badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = active ? colors.primary : colors.onSurfaceVariant;
+    return Tooltip(
+      message: tooltip,
+      child: _ToolSurface(
+        active: active,
+        child: InkWell(
+          onTap: onTap,
+          // 水波 / 悬停高亮裁进 10 圆角，并压到极淡（与状态 tab 同一档）。
+          borderRadius: BorderRadius.circular(_ToolSurface.radius),
+          splashColor: foreground.withValues(alpha: 0.10),
+          highlightColor: foreground.withValues(alpha: 0.06),
+          hoverColor: foreground.withValues(alpha: 0.06),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(icon, size: 18, color: foreground),
+              if (badge)
+                Positioned(
+                  right: 7,
+                  top: 7,
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 按钮底座：统一 38 × 38 的圆角矩形。
+///
+/// 子级直接吃紧约束撑满这块 38 × 38（以前套了 Center，InkWell 会缩到图标
+/// 那么小，热区和点击水波只有中间 18 × 18 一小团）；形状与裁剪都在这里，
+/// 子级的水波由 Material 统一裁成圆角。
+class _ToolSurface extends StatelessWidget {
+  const _ToolSurface({required this.child, this.active = false});
+
+  static const double radius = 10;
+  static const double size = 38;
+
+  final Widget child;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: active
+          ? colors.primaryContainer.withValues(alpha: 0.35)
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: active ? colors.primary : colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      animationDuration: const Duration(milliseconds: 200),
+      child: SizedBox(width: size, height: size, child: child),
+    );
+  }
+}
+
+/// 带单选圆点的下拉菜单按钮（排序 / 视图）。
+class _ToolMenu<T> extends StatelessWidget {
+  const _ToolMenu({
+    required this.icon,
+    required this.name,
     required this.selected,
     required this.values,
     required this.labelOf,
     required this.onChanged,
-    required this.icon,
   });
 
-  final String label;
+  final IconData icon;
+  final String name;
   final T selected;
   final List<T> values;
   final String Function(T value) labelOf;
   final ValueChanged<T> onChanged;
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return PopupMenuButton<T>(
-      tooltip: label,
-      position: PopupMenuPosition.under,
-      onSelected: onChanged,
-      itemBuilder: (context) => [
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 6),
+      menuChildren: [
         for (final value in values)
-          PopupMenuItem<T>(
-            value: value,
-            height: 42,
-            child: Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: value == selected
-                        ? colors.primary
-                        : Colors.transparent,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(labelOf(value)),
-              ],
+          MenuItemButton(
+            onPressed: () => onChanged(value),
+            leadingIcon: Icon(
+              value == selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: 16,
+              color: value == selected ? colors.primary : colors.outline,
             ),
+            child: Text(labelOf(value)),
           ),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.outlineVariant),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: colors.onSurfaceVariant),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 18,
-              color: colors.onSurfaceVariant,
-            ),
-          ],
-        ),
+      builder: (context, controller, child) => _ToolButton(
+        icon: icon,
+        tooltip: '$name：${labelOf(selected)}',
+        onTap: () =>
+            controller.isOpen ? controller.close() : controller.open(),
       ),
     );
   }
@@ -855,72 +879,25 @@ Color _onStatusColor(BuildContext context, AnimeStatus status) {
   };
 }
 
+/// 数据库封面墙：与年鉴 / 时间表共用同一套网格（[CoverWall]），手机竖屏保底三列。
 class _CoverWall extends StatelessWidget {
   const _CoverWall({required this.entries, required this.onTap});
 
   final List<AnimeEntry> entries;
   final ValueChanged<AnimeEntry> onTap;
 
-  /// 封面固定按 158 × 245 的比例（≈0.645）在当前格宽下等比缩放。
-  static const double _coverRatio = 245 / 158;
-
-  /// 封面下方：间距 6 + 两行标题 31 + 底部余量 10。
-  static const double _textBlock = 47;
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const padding = EdgeInsets.fromLTRB(16, 8, 16, 96);
-        const crossSpacing = 12.0;
-        final columns = (constraints.maxWidth / 168).floor().clamp(2, 8);
-        final usable = constraints.maxWidth - padding.horizontal;
-        final cellWidth = (usable - crossSpacing * (columns - 1)) / columns;
-        final coverHeight = cellWidth * _coverRatio;
-        return GridView.builder(
-          padding: padding,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 14,
-            crossAxisSpacing: crossSpacing,
-            mainAxisExtent: coverHeight + _textBlock,
-          ),
-          itemCount: entries.length,
-          itemBuilder: (context, index) {
-            final entry = entries[index];
-            return InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => onTap(entry),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      height: coverHeight,
-                      width: double.infinity,
-                      child: _cover(entry),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Text(
-                      entry.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
-                        height: 1.2,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
+    return CoverWall(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      itemCount: entries.length,
+      itemBuilder: (context, index, metrics) {
+        final entry = entries[index];
+        return CoverWallTile(
+          title: entry.displayTitle,
+          coverHeight: metrics.coverHeight,
+          cover: _cover(entry),
+          onTap: () => onTap(entry),
         );
       },
     );
@@ -1047,6 +1024,8 @@ class _StatusMenuButton extends StatelessWidget {
     return PopupMenuButton<AnimeStatus>(
       tooltip: '修改状态',
       position: PopupMenuPosition.under,
+      // 自定义 child 的水波默认是方角，给个圆角让它跟胶囊一致。
+      borderRadius: BorderRadius.circular(12),
       onSelected: (status) => onSelected(entry, status),
       itemBuilder: (context) => [
         for (final status in AnimeStatus.values)

@@ -104,7 +104,10 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
 
   @override
   Widget build(BuildContext context) {
-    return KazumiMenuButton(
+    return KazumiMoreButton(
+      tooltip: '更多操作',
+      // 信息页顶部是 AppBar，actions 槽位高 48，热区跟着放到 48。
+      size: 48,
       menuChildren: [
         KazumiMenuItem(
           onPressed: _savingCover ? null : _saveCover,
@@ -119,11 +122,6 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
           label: '外部打开',
         ),
       ],
-      builder: (context, toggle) => IconButton(
-        tooltip: '更多操作',
-        icon: const Icon(Icons.more_horiz_rounded),
-        onPressed: toggle,
-      ),
     );
   }
 }

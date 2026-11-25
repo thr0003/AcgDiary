@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 
@@ -5,6 +7,7 @@ import 'package:acg_diary/modules/widgets/award_project.dart';
 import 'package:acg_diary/modules/widgets/reminder_item.dart';
 import 'package:acg_diary/modules/widgets/tier_list_project.dart';
 import 'package:acg_diary/services/logging/logger.dart';
+import 'package:acg_diary/services/widgets/widget_cover_service.dart';
 
 /// 小组件的本地库：从夯到拉 / 最佳盘点 / 定时提醒。
 ///
@@ -28,6 +31,10 @@ class WidgetStore extends ChangeNotifier {
   final Map<String, ReminderItem> _reminders = {};
 
   bool _initialized = false;
+
+  /// 正在补封面缓存的哪一半，防重入（两个页面可能同时触发，各管一半）。
+  bool _healingTiers = false;
+  bool _healingAwards = false;
 
   bool get isReady => _initialized;
 
@@ -61,6 +68,131 @@ class WidgetStore extends ChangeNotifier {
       _initialized = true;
     }
     notifyListeners();
+  }
+
+  // -------------------------------------------------------- 封面缓存自愈
+
+  /// 补齐「路径落空」的封面缓存。
+  ///
+  /// 换机、清缓存、或者从另一台机器导入数据之后，数据里存着的旧绝对路径会一直
+  /// 失效：每次打开页面都只能临时联网拉一张，缓存永远命中不了。这里在进入从夯到
+  /// 拉 / 最佳盘点时静默修一次——文件不在、但有网络地址的，重新缓存一份并把新
+  /// 路径写回；下载失败保持原样，下次再试。已经正常的条目直接跳过，反复跑无副作用。
+  Future<void> healMissingCovers({
+    bool tiers = true,
+    bool awards = true,
+  }) async {
+    if (!_initialized) return;
+    // 两半各自防重入：从夯到拉跑到一半时进最佳盘点，不能把后者直接挡掉。
+    final runTiers = tiers && !_healingTiers;
+    final runAwards = awards && !_healingAwards;
+    if (!runTiers && !runAwards) return;
+    if (runTiers) _healingTiers = true;
+    if (runAwards) _healingAwards = true;
+    // 同一次补图里同一张图只下一次（同一部番常出现在多个档位 / 奖项里）。
+    final memo = <String, String>{};
+    var healed = 0;
+    try {
+      if (runTiers) {
+        for (final project in _tiers.values.toList()) {
+          var dirty = false;
+          final groups = <TierGroup>[];
+          for (final group in project.tiers) {
+            var groupDirty = false;
+            final items = <TierItem>[];
+            for (final item in group.items) {
+              final healedItem = await _healTierItem(item, memo);
+              if (!identical(healedItem, item)) {
+                groupDirty = true;
+                healed++;
+              }
+              items.add(healedItem);
+            }
+            if (groupDirty) dirty = true;
+            groups.add(groupDirty ? group.copyWith(items: items) : group);
+          }
+          final pool = <TierItem>[];
+          for (final item in project.pool) {
+            final healedItem = await _healTierItem(item, memo);
+            if (!identical(healedItem, item)) {
+              dirty = true;
+              healed++;
+            }
+            pool.add(healedItem);
+          }
+          if (!dirty) continue;
+          final saved = project.copyWith(tiers: groups, pool: pool);
+          _tiers[saved.id] = saved;
+          try {
+            await _tierBox?.put(saved.id, saved);
+          } catch (e) {
+            KazumiLogger().e('Widgets: 回写从夯到拉封面路径失败', error: e);
+          }
+          notifyListeners();
+        }
+      }
+      if (runAwards) {
+        for (final project in _awards.values.toList()) {
+          var dirty = false;
+          final list = <AwardItem>[];
+          for (final award in project.awards) {
+            final healedAward = await _healAwardItem(award, memo);
+            if (!identical(healedAward, award)) {
+              dirty = true;
+              healed++;
+            }
+            list.add(healedAward);
+          }
+          if (!dirty) continue;
+          final saved = project.copyWith(awards: list);
+          _awards[saved.id] = saved;
+          try {
+            await _awardBox?.put(saved.id, saved);
+          } catch (e) {
+            KazumiLogger().e('Widgets: 回写最佳盘点封面路径失败', error: e);
+          }
+          notifyListeners();
+        }
+      }
+      if (healed > 0) {
+        KazumiLogger().i('Widgets: 补齐 $healed 条封面缓存');
+      }
+    } finally {
+      if (runTiers) _healingTiers = false;
+      if (runAwards) _healingAwards = false;
+    }
+  }
+
+  Future<TierItem> _healTierItem(
+    TierItem item,
+    Map<String, String> memo,
+  ) async {
+    // 用户自己选的图本来就在本机，不碰。
+    if (item.isLocal) return item;
+    final url = item.imageUrl.trim();
+    if (url.isEmpty) return item;
+    final path = item.imagePath.trim();
+    if (path.isNotEmpty && await File(path).exists()) return item;
+    final cached = memo[url] ??
+        await WidgetCoverService.cacheRemote(url, prefix: 'tier');
+    if (cached.isEmpty) return item;
+    memo[url] = cached;
+    return item.copyWith(imagePath: cached);
+  }
+
+  Future<AwardItem> _healAwardItem(
+    AwardItem award,
+    Map<String, String> memo,
+  ) async {
+    final url = award.coverUrl.trim();
+    if (url.isEmpty) return award;
+    final path = award.coverPath.trim();
+    if (path.isNotEmpty && await File(path).exists()) return award;
+    final cached = memo[url] ??
+        await WidgetCoverService.cacheRemote(url, prefix: 'award');
+    if (cached.isEmpty) return award;
+    memo[url] = cached;
+    return award.copyWith(coverPath: cached);
   }
 
   int _maxOrder(Iterable<int> values) {

@@ -38,7 +38,8 @@ final settingsModule = createModule(
       },
     );
     c
-      // Root route: the license browser must cover the settings shell.
+      // 根级相对路由（`/tab/settings/about/license`）：许可证浏览器要盖住
+      // 设置页的双栏骨架，不能塞进设置面板的 outlet 里。
       ..route(
         '/about/license',
         child: (context, state) => const LicensePage(
