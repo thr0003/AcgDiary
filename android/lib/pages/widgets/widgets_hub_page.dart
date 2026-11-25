@@ -3,7 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 
-/// 小组件聚合页：四张卡片分别进入年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。
+/// 小组件聚合页：五张卡片分别进入时间表 / 年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。
 class WidgetsHubPage extends StatelessWidget {
   const WidgetsHubPage({super.key});
 
@@ -27,27 +27,23 @@ class WidgetsHubPage extends StatelessWidget {
           builder: (context, constraints) {
             final contentWidth = (constraints.maxWidth - 32).clamp(0.0, 720.0);
             final inset = (constraints.maxWidth - contentWidth) / 2;
-            final columns = contentWidth < 380 ? 1 : 2;
-            const gap = 12.0;
-            return ListView(
+            // 固定两列：五张卡片三行排完（最后一格留白），不再随宽度掉成一列。
+            return GridView.builder(
               padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
-              children: [
-                Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final entry in _entries)
-                      SizedBox(
-                        width:
-                            (contentWidth - gap * (columns - 1)) / columns,
-                        child: _WidgetEntryCard(
-                          entry: entry,
-                          onTap: () => context.pushNamed(entry.route),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                mainAxisExtent: 132,
+              ),
+              itemCount: _entries.length,
+              itemBuilder: (context, index) {
+                final entry = _entries[index];
+                return _WidgetEntryCard(
+                  entry: entry,
+                  onTap: () => context.pushNamed(entry.route),
+                );
+              },
             );
           },
         ),
@@ -73,6 +69,13 @@ class _WidgetEntry {
 }
 
 const List<_WidgetEntry> _entries = <_WidgetEntry>[
+  _WidgetEntry(
+    title: '时间表',
+    subtitle: '季度新番 · 按星期分组',
+    icon: Icons.timeline_outlined,
+    accent: Color(0xFF378ADD),
+    route: '/tab/widgets/timeline',
+  ),
   _WidgetEntry(
     title: '年鉴',
     subtitle: '按年 / 季度浏览新番照片墙',
@@ -119,36 +122,40 @@ class _WidgetEntryCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        // 两列布局下格子只有 150 左右，图标和文字都收一档。
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: entry.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                child: Icon(entry.icon, size: 20, color: entry.accent),
+                child: Icon(entry.icon, size: 18, color: entry.accent),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               Text(
                 entry.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
+                style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                entry.subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+              const SizedBox(height: 3),
+              Flexible(
+                child: Text(
+                  entry.subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.25,
+                  ),
                 ),
               ),
             ],

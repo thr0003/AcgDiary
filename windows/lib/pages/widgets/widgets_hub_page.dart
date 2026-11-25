@@ -3,7 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 
-/// 小组件聚合页：四张卡片分别进入年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。
+/// 小组件聚合页：五张卡片分别进入时间表 / 年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。
 class WidgetsHubPage extends StatelessWidget {
   const WidgetsHubPage({super.key});
 
@@ -73,6 +73,13 @@ class _WidgetEntry {
 }
 
 const List<_WidgetEntry> _entries = <_WidgetEntry>[
+  _WidgetEntry(
+    title: '时间表',
+    subtitle: '季度新番 · 按星期分组',
+    icon: Icons.timeline_outlined,
+    accent: Color(0xFF378ADD),
+    route: '/tab/widgets/timeline',
+  ),
   _WidgetEntry(
     title: '年鉴',
     subtitle: '按年 / 季度浏览新番照片墙',

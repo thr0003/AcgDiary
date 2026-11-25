@@ -42,9 +42,25 @@ class _DiaryPageState extends State<DiaryPage> {
   final Map<String, GlobalKey> _monthKeys = {};
   final Map<String, GlobalKey> _cardKeys = {};
 
+  /// 初始月份取最新一篇日记所在月，没有日记才退回今天。
+  /// 会话 AX：原来写死 DateTime.now()，最新日记在旧月份时一打开就与列表错位。
   late final ValueNotifier<DateTime> _visibleMonth = ValueNotifier(
-    DateTime(DateTime.now().year, DateTime.now().month),
+    _initialVisibleMonth(),
   );
+
+  DateTime _initialVisibleMonth() {
+    final diaries = LibraryStore.instance.allDiaries;
+    if (diaries.isEmpty) {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month);
+    }
+    var latest = diaries.first.dateTime;
+    for (final diary in diaries) {
+      final date = diary.dateTime;
+      if (date.isAfter(latest)) latest = date;
+    }
+    return DateTime(latest.year, latest.month);
+  }
 
   String _focusDate = '';
   String _keyword = '';
@@ -137,6 +153,8 @@ class _DiaryPageState extends State<DiaryPage> {
 
   // ------------------------------------------------------------ 滚动联动
 
+  /// 日记列表滚到哪个月，日历就自动切到哪个月。
+  /// 参照线是滚动区视口的顶部，找最后一个已经滚到顶上的月份。
   void _syncMonthFromScroll() {
     if (_programmaticScroll || _sections.isEmpty || !_scroll.hasClients) {
       return;
@@ -145,22 +163,41 @@ class _DiaryPageState extends State<DiaryPage> {
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null) return;
     final top = viewport.localToGlobal(Offset.zero).dy;
+
+    // 会话 AX：懒加载列表会把滚出视口的月份标题回收（currentContext 为 null）。
+    // 旧逻辑在这里 continue，全部跳过就兜底成 _sections.first（最新月），
+    // 于是滚到 2 月时日历被锁死在 11 月。改为标题不在时用该月仍构建着的
+    // 日记卡片取位置（标题就在第一张卡片上方，用它近似）。
+    double? sectionDy(_MonthSection section) {
+      final headerCtx = _monthKeys[section.key]?.currentContext;
+      if (headerCtx != null) {
+        final box = headerCtx.findRenderObject() as RenderBox?;
+        if (box != null) return box.localToGlobal(Offset.zero).dy;
+      }
+      for (final entry in section.entries) {
+        final cardCtx = _cardKeys[entry.id]?.currentContext;
+        if (cardCtx == null) continue;
+        final box = cardCtx.findRenderObject() as RenderBox?;
+        if (box != null) return box.localToGlobal(Offset.zero).dy;
+      }
+      return null;
+    }
+
     String? current;
     for (final section in _sections) {
-      final ctx = _monthKeys[section.key]?.currentContext;
-      if (ctx == null) continue;
-      final box = ctx.findRenderObject() as RenderBox?;
-      if (box == null) continue;
-      final dy = box.localToGlobal(Offset.zero).dy;
+      final dy = sectionDy(section);
+      // 该月标题和卡片都被回收：要么远在视口上方、要么还没构建。
+      // 跳过，绝不猜月份。
+      if (dy == null) continue;
       if (dy <= top + 16) {
         current = section.key;
       } else {
         break;
       }
     }
-    if (current == null) {
-      current = _sections.first.key;
-    }
+    // 一个可定位元素都没有：保持日历原样，不要再跳回最新月。
+    if (current == null) return;
+
     final parsed = current.split('-');
     if (parsed.length != 2) return;
     final month = DateTime(int.parse(parsed[0]), int.parse(parsed[1]));
@@ -498,19 +535,28 @@ class _DiaryPageState extends State<DiaryPage> {
                           ],
                         );
                       }
-                          // IntrinsicHeight 把日历的高度传给回忆卡，两者等高。
-                          // 日历已按 6 行总高排版（行距固定、少行留空），高度恒定，
-                          // 所以整张卡片不会随月份跳高跳低。
-                          return IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(width: 296, child: calendar),
-                                const SizedBox(width: 18),
-                                Expanded(child: memoryCard),
-                              ],
-                            ),
-                          );
+                      // 日历高度由自身内容决定（固定按 6 行排版，不随月份变），
+                      // 回忆卡用 Positioned.fill 铺满同一高度。
+                      //
+                      // 这里不能用 IntrinsicHeight：量 intrinsic 会向下问到回忆卡里的
+                      // 封面组件 EntryCover，而它内部是 LayoutBuilder，Flutter 明确
+                      // 不允许 LayoutBuilder 回答 intrinsic 查询 —— debug 下直接断言失败
+                      // （满屏 RenderBox was not laid out），release 剥掉断言才看不出来。
+                      return Stack(
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(width: 296, child: calendar),
+                              const SizedBox(width: 18),
+                            ],
+                          ),
+                          Positioned.fill(
+                            left: 296 + 18,
+                            child: memoryCard,
+                          ),
+                        ],
+                      );
                     },
                   );
                 },
@@ -541,12 +587,10 @@ class _DiaryPageState extends State<DiaryPage> {
                             () => GlobalKey(),
                           ),
                           diary: diary,
-                          focused: _focusDate == diary.date,
                           animeTitle: _animeTitle(diary),
-                          onTap: () {
-                            setState(() => _focusDate = diary.date);
-                            _openEditor(diary: diary);
-                          },
+                          // 卡片不画焦点边框：进编辑页再返回会残留一圈 primary
+                          // 描边，看起来像选中框（focus 只用于日历选中）。
+                          onTap: () => _openEditor(diary: diary),
                         );
                       },
                     ),
@@ -756,7 +800,7 @@ class _MemoryCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(14),
               child: Row(
-                // 外层 IntrinsicHeight 已给出有界高度，stretch 在这里安全，
+                // 外层 Positioned.fill 已给出有界高度，stretch 在这里安全，
                 // 右列撑满整卡、圆点用 Spacer 沉到底部。
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -839,7 +883,7 @@ class _MemoryCard extends StatelessWidget {
                         ],
                         const Spacer(),
                         // 页码换成小圆点：一排点就能看出总共几条、看到第几条。
-                        // 外层 IntrinsicHeight 已给出有界高度，Spacer 安全。
+                        // 外层 Positioned.fill 已给出有界高度，Spacer 安全。
                         SizedBox(
                           height: 18,
                           child: Row(
@@ -918,7 +962,7 @@ class _FullMonthCalendar extends StatelessWidget {
     final today = formatYmd(DateTime.now());
     // 一个月可能是 4 / 5 / 6 行。上方整张卡片（日历 + 回忆卡）不应该跟着
     // 月份跳高跳低，所以一律按 6 行的总高排版：行高不变，行数少的月份
-    // 下方留空。日历自身高度恒定，外层 IntrinsicHeight 量出的卡片高度也恒定。
+    // 下方留空。日历自身高度恒定，外层 Stack 的高度（即这张卡片的高度）也恒定。
     const rowHeight = 34.0;
     const gridHeight = rowHeight * 6;
 
@@ -1014,38 +1058,48 @@ class _FullMonthCalendar extends StatelessWidget {
     final hasDiary = diaryDates.contains(ymd);
     final isToday = today == ymd;
     final selected = selectedDate == ymd;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => onDateSelected(ymd),
       child: SizedBox(
         height: rowHeight,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 24,
-              height: 24,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hasDiary ? colors.secondaryContainer : null,
+            // 点击反馈与日格同形：只铺在 24×24 的圆角格上，不再铺满整个格子。
+            Material(
+              color: hasDiary ? colors.secondaryContainer : Colors.transparent,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(7),
-                border: isToday
-                    ? Border.all(color: colors.primary, width: 1.2)
+                side: isToday
+                    ? BorderSide(color: colors.primary, width: 1.2)
                     : selected
-                    ? Border.all(color: colors.outline, width: 1)
-                    : null,
+                    ? BorderSide(color: colors.outline, width: 1)
+                    : BorderSide.none,
               ),
-              child: Text(
-                '$day',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: hasDiary
-                      ? colors.onSecondaryContainer
-                      : isToday || selected
-                      ? colors.onSurface
-                      : colors.onSurfaceVariant,
-                  fontWeight: hasDiary || isToday || selected
-                      ? FontWeight.w600
-                      : null,
+              child: InkWell(
+                customBorder: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                onTap: () => onDateSelected(ymd),
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Center(
+                    child: Text(
+                      '$day',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: hasDiary
+                            ? colors.onSecondaryContainer
+                            : isToday || selected
+                            ? colors.onSurface
+                            : colors.onSurfaceVariant,
+                        fontWeight: hasDiary || isToday || selected
+                            ? FontWeight.w600
+                            : null,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1278,53 +1332,93 @@ class _MonthHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+      // 卡片本身就在列表的 16 内边距里，标签左沿不额外缩进，跟卡片对齐。
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            // 主题色淡底：primary 兑透明度，深浅主题都只是淡淡一层。
+            color: colors.primary.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: colors.primary,
+              fontWeight: FontWeight.w700,
+              height: 1.2,
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _DiaryCard extends StatelessWidget {
+class _DiaryCard extends StatefulWidget {
   const _DiaryCard({
     super.key,
     required this.diary,
-    required this.focused,
     required this.animeTitle,
     required this.onTap,
   });
 
   final DiaryEntry diary;
-  final bool focused;
   final String animeTitle;
   final VoidCallback onTap;
+
+  @override
+  State<_DiaryCard> createState() => _DiaryCardState();
+}
+
+class _DiaryCardState extends State<_DiaryCard> {
+  /// 按住时整卡提亮一档：点下去立刻有反馈，不用等水波扩散——
+  /// 点卡片是直接跳编辑页，只靠 splash 在安卓上几乎看不见。
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    // 卡片底不走 surfaceContainerLow：安卓开动态取色 / OLED 纯黑时它会和背景
+    // 混成一片，卡片看不出那层淡色圆角底。用 onSurface 的 7% 叠在 surface 上，
+    // 深浅主题、任何取色方案下都稳定有淡淡一层。
+    final cardColor = Color.alphaBlend(
+      colors.onSurface.withValues(alpha: 0.07),
+      colors.surface,
+    );
+    final pressedColor = Color.alphaBlend(
+      colors.onSurface.withValues(alpha: 0.13),
+      cardColor,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: _pressed ? pressedColor : cardColor,
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
+        animationDuration: const Duration(milliseconds: 160),
         child: InkWell(
-          onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: focused ? colors.primary : Colors.transparent,
-                width: 1.2,
-              ),
-            ),
+          onTap: widget.onTap,
+          onHighlightChanged: _setPressed,
+          // 两端写死同一套：颜色取自 onSurface，不跟 ThemeData 的默认值走
+          // （桌面与安卓的主题装配不同，默认水波深浅会对不上）。
+          borderRadius: BorderRadius.circular(16),
+          splashColor: colors.onSurface.withValues(alpha: 0.10),
+          // 按住时的底色交给上面的 Material 变色，避免两层叠加。
+          highlightColor: Colors.transparent,
+          hoverColor: colors.onSurface.withValues(alpha: 0.05),
+          focusColor: Colors.transparent,
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1335,7 +1429,7 @@ class _DiaryCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        diary.displayTitle,
+                        widget.diary.displayTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
@@ -1345,17 +1439,17 @@ class _DiaryCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      dayMonthLabel(diary.dateTime),
+                      dayMonthLabel(widget.diary.dateTime),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                if (diary.excerpt.isNotEmpty) ...[
+                if (widget.diary.excerpt.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    diary.excerpt,
+                    widget.diary.excerpt,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -1363,7 +1457,7 @@ class _DiaryCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (animeTitle.isNotEmpty) ...[
+                if (widget.animeTitle.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -1375,7 +1469,7 @@ class _DiaryCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          animeTitle,
+                          widget.animeTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(

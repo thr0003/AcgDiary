@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/widgets/tier_list_project.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
@@ -27,6 +30,8 @@ class _TierListPageState extends State<TierListPage> {
     super.initState();
     _order = [for (final item in WidgetStore.instance.allTierLists) item.id];
     WidgetStore.instance.addListener(_onChanged);
+    // 进这一页时后台补一次缺失的封面缓存（换机 / 清缓存后旧路径会落空）。
+    unawaited(WidgetStore.instance.healMissingCovers(awards: false));
   }
 
   @override
@@ -348,23 +353,21 @@ class _TierProjectCard extends StatelessWidget {
               if (sorting)
                 const SizedBox(width: 8)
               else
-                PopupMenuButton<_TierMenuAction>(
-                  tooltip: '更多',
-                  position: PopupMenuPosition.under,
-                  onSelected: onAction,
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: _TierMenuAction.rename,
-                      child: Text('重命名'),
+                KazumiMoreButton(
+                  menuChildren: [
+                    KazumiMenuItem(
+                      label: '重命名',
+                      onPressed: () => onAction(_TierMenuAction.rename),
                     ),
-                    PopupMenuItem(
-                      value: _TierMenuAction.sort,
-                      child: Text('排序'),
+                    KazumiMenuItem(
+                      label: '排序',
+                      onPressed: () => onAction(_TierMenuAction.sort),
                     ),
-                    PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _TierMenuAction.delete,
-                      child: Text('删除'),
+                    const KazumiMenuDivider(),
+                    KazumiMenuItem(
+                      label: '删除',
+                      destructive: true,
+                      onPressed: () => onAction(_TierMenuAction.delete),
                     ),
                   ],
                 ),

@@ -66,16 +66,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     if (index == _selectedIndex) {
       return;
     }
-    // 设置页是根级全屏双栏，作为覆盖页打开；返回后回到原来的 tab。
-    if (menu.opensRoot(index)) {
-      final previous = _selectedIndex;
-      setState(() => _selectedIndex = index);
-      context.pushNamed('${menu.getPath(index)}/').then((_) {
-        if (!mounted) return;
-        setState(() => _selectedIndex = previous);
-      });
-      return;
-    }
+    // 所有 tab（含设置）都在壳的 outlet 里切换，侧栏 / 底栏始终可见。
     final outlet = _outletKey.currentState;
     if (outlet == null) return;
     outlet.navigate('/tab${menu.getPath(index)}/');
@@ -167,11 +158,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
             label: '计划表',
           ),
           NavigationDestination(
-            selectedIcon: Icon(Icons.timeline),
-            icon: Icon(Icons.timeline_outlined),
-            label: '时间表',
-          ),
-          NavigationDestination(
             selectedIcon: Icon(Icons.widgets),
             icon: Icon(Icons.widgets_outlined),
             label: '小组件',
@@ -224,11 +210,6 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                   selectedIcon: Icon(Icons.event_note),
                   icon: Icon(Icons.event_note_outlined),
                   label: Text('计划表'),
-                ),
-                NavigationRailDestination(
-                  selectedIcon: Icon(Icons.timeline),
-                  icon: Icon(Icons.timeline_outlined),
-                  label: Text('时间表'),
                 ),
                 NavigationRailDestination(
                   selectedIcon: Icon(Icons.widgets),

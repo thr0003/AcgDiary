@@ -434,6 +434,52 @@ class _StatusTabChip extends StatelessWidget {
   }
 }
 
+/// 工具栏胶囊外壳（标签筛选 / 升序 / 排序 / 视图共用）：
+/// 底色与描边交给 Material，水波、悬停高亮都由 Material 裁到同一颗圆角里。
+/// 不要把 decoration 再放进 InkWell 内部——那样底色会盖住水波，圆角也裁不到。
+class _ToolPill extends StatelessWidget {
+  const _ToolPill({required this.child, this.onTap, this.active = false});
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final bool active;
+
+  static const double radius = 12;
+  static const double height = 38;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = active ? colors.primary : colors.onSurfaceVariant;
+    return Material(
+      color: active
+          ? colors.primaryContainer.withValues(alpha: 0.35)
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: active ? colors.primary : colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      animationDuration: const Duration(milliseconds: 200),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        splashColor: foreground.withValues(alpha: 0.10),
+        highlightColor: foreground.withValues(alpha: 0.06),
+        hoverColor: foreground.withValues(alpha: 0.06),
+        // 高度锁 38（与状态 tab 一致），宽度按内容；整块都是热区。
+        child: SizedBox(
+          height: height,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Center(widthFactor: 1, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TagFilterButton extends StatelessWidget {
   const _TagFilterButton({
     required this.usage,
@@ -573,53 +619,41 @@ class _TagFilterButton extends StatelessWidget {
         ),
       ],
       builder: (context, controller, child) {
-        return InkWell(
+        return _ToolPill(
+          active: active,
           onTap: () => controller.isOpen ? controller.close() : controller.open(),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: active ? colors.primary : colors.outlineVariant,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.label_outline,
+                size: 16,
+                color: active ? colors.primary : colors.onSurfaceVariant,
               ),
-              color: active
-                  ? colors.primaryContainer.withValues(alpha: 0.35)
-                  : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.label_outline,
-                  size: 16,
-                  color: active ? colors.primary : colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                if (compact)
-                  if (active)
-                    Text(
-                      '${selected.length}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink()
-                else
+              const SizedBox(width: 4),
+              if (compact)
+                if (active)
                   Text(
-                    active ? '标签 ${selected.length}' : '标签筛选',
+                    '${selected.length}',
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: active ? colors.primary : colors.onSurfaceVariant,
+                      color: colors.primary,
                     ),
+                  )
+                else
+                  const SizedBox.shrink()
+              else
+                Text(
+                  active ? '标签 ${selected.length}' : '标签筛选',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: active ? colors.primary : colors.onSurfaceVariant,
                   ),
-                Icon(
-                  Icons.arrow_drop_down,
-                  size: 18,
-                  color: active ? colors.primary : colors.onSurfaceVariant,
                 ),
-              ],
-            ),
+              Icon(
+                Icons.arrow_drop_down,
+                size: 18,
+                color: active ? colors.primary : colors.onSurfaceVariant,
+              ),
+            ],
           ),
         );
       },
@@ -696,34 +730,26 @@ class _DirectionPill extends StatelessWidget {
     final colors = theme.colorScheme;
     return Tooltip(
       message: ascending ? '当前升序，点击改为降序' : '当前降序，点击改为升序',
-      child: InkWell(
+      child: _ToolPill(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                ascending
-                    ? Icons.arrow_upward_rounded
-                    : Icons.arrow_downward_rounded,
-                size: 16,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              ascending
+                  ? Icons.arrow_upward_rounded
+                  : Icons.arrow_downward_rounded,
+              size: 16,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              ascending ? '升序' : '降序',
+              style: theme.textTheme.labelMedium?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
-              const SizedBox(width: 4),
-              Text(
-                ascending ? '升序' : '降序',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -775,15 +801,19 @@ class _MenuPill<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return PopupMenuButton<T>(
-      tooltip: label,
-      position: PopupMenuPosition.under,
-      onSelected: onChanged,
-      itemBuilder: (context) => [
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 6),
+      menuChildren: [
         for (final value in values)
-          PopupMenuItem<T>(
-            value: value,
-            height: 42,
+          MenuItemButton(
+            onPressed: () => onChanged(value),
+            style: const ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(144, 42)),
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 16),
+              ),
+              alignment: AlignmentDirectional.centerStart,
+            ),
             child: Row(
               children: [
                 Container(
@@ -802,29 +832,29 @@ class _MenuPill<T> extends StatelessWidget {
             ),
           ),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.outlineVariant),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: colors.onSurfaceVariant),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(
+      builder: (context, controller, child) => Tooltip(
+        message: label,
+        child: _ToolPill(
+          onTap: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: colors.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down,
+                size: 18,
                 color: colors.onSurfaceVariant,
               ),
-            ),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 18,
-              color: colors.onSurfaceVariant,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

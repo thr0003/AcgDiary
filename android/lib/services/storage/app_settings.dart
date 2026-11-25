@@ -63,6 +63,23 @@ class AppSettings {
     group: SettingGroup.misc,
   );
 
+  /// 计划表显示哪些列：`cover` / `air` / `tags` 逗号拼接。
+  ///
+  /// 空串表示还没设置过，由页面按平台给默认值（桌面三列全显，安卓不显示
+  /// 标签）。番剧名这一列固定显示，不参与开关。
+  static const planColumns = SettingKey<String>(
+    'kf_plan_columns',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  /// 计划表是否把现有顺序整体倒过来（只在展示层生效，不改计划里存的顺序）。
+  static const planReversed = SettingKey<bool>(
+    'kf_plan_reverse',
+    false,
+    group: SettingGroup.misc,
+  );
+
   /// 日记排序：true = 按日期，false = 按修改时间。
   static const diarySortByDate = SettingKey<bool>(
     'kf_diary_sort_by_date',

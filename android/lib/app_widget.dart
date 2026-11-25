@@ -19,6 +19,10 @@ import 'package:acg_diary/utils/constants.dart';
 import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/theme.dart';
 
+/// 安卓端全局字号系数：1.0 = 系统原生字号。
+/// 改这一个值即可整体缩放（只影响安卓，Windows 端保持系统默认）。
+const double kAndroidTextScale = 1.0;
+
 class AppWidget extends StatefulWidget {
   const AppWidget({super.key});
 
@@ -143,15 +147,17 @@ class _AppWidgetState extends State<AppWidget>
     Color? color,
     ColorScheme? colorScheme,
   }) {
-    return ThemeData(
-      useMaterial3: true,
-      fontFamily: fontFamily,
-      brightness: brightness,
-      colorSchemeSeed: color,
-      colorScheme: colorScheme,
-      progressIndicatorTheme: progressIndicatorTheme2024,
-      sliderTheme: sliderTheme2024,
-      pageTransitionsTheme: pageTransitionsTheme2024,
+    return applyRoundedTapFeedback(
+      ThemeData(
+        useMaterial3: true,
+        fontFamily: fontFamily,
+        brightness: brightness,
+        colorSchemeSeed: color,
+        colorScheme: colorScheme,
+        progressIndicatorTheme: progressIndicatorTheme2024,
+        sliderTheme: sliderTheme2024,
+        pageTransitionsTheme: pageTransitionsTheme2024,
+      ),
     );
   }
 
@@ -295,6 +301,21 @@ class _AppWidgetState extends State<AppWidget>
           themeMode: themeProvider.themeMode,
           scaffoldMessengerKey: rootScaffoldMessengerKey,
           routerConfig: ModularApp.routerConfigOf(context),
+          // 手机屏宽下沿用桌面字号会明显偏大，安卓端统一缩到 kAndroidTextScale；
+          // 桌面端原样返回，Windows 观感不变。要调只需改这一个常量。
+          builder: (context, child) {
+            final content = child ?? const SizedBox.shrink();
+            if (!Platform.isAndroid) return content;
+            final media = MediaQuery.of(context);
+            // 先取系统字体缩放（1.0 为默认），再乘本应用的系数，保留无障碍放大能力。
+            final systemScale = media.textScaler.scale(14) / 14;
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: TextScaler.linear(systemScale * kAndroidTextScale),
+              ),
+              child: content,
+            );
+          },
         );
       },
     );

@@ -4,12 +4,16 @@ import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/entry_cover.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_plan.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/plan/plan_search_dialog.dart';
 import 'package:acg_diary/services/library/library_store.dart';
+import 'package:acg_diary/services/storage/app_settings.dart';
+import 'package:acg_diary/services/storage/storage.dart';
+import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 
 enum _PlanRowAction { detail, sort, delete }
@@ -28,6 +32,57 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   List<String> _order = const [];
   List<String> _orderBeforeSort = const [];
   bool _sorting = false;
+
+  /// 显示哪些列（`cover` / `air` / `tags`）。番剧名固定显示，不在此列。
+  late final Set<String> _columns = _initialColumns();
+
+  /// 是否把当前顺序整体倒过来（只在展示层生效）。
+  bool _reversed = GStorage.getSetting(AppSettings.planReversed);
+
+  /// 没存过设置时按平台取默认：桌面三列全显，手机先不显示标签列。
+  static Set<String> _initialColumns() {
+    final raw = GStorage.getSetting(AppSettings.planColumns);
+    if (raw.isEmpty) {
+      return isDesktop()
+          ? {'cover', 'air', 'tags'}
+          : {'cover', 'air'};
+    }
+    return raw.split(',').where((item) => item.isNotEmpty).toSet();
+  }
+
+  bool get _showCover => _columns.contains('cover');
+  bool get _showAir => _columns.contains('air');
+  bool get _showTags => _columns.contains('tags');
+
+  void _toggleColumn(String key, bool on) {
+    setState(() {
+      if (on) {
+        _columns.add(key);
+      } else {
+        _columns.remove(key);
+      }
+    });
+    GStorage.putSetting(AppSettings.planColumns, _columns.join(','));
+  }
+
+  void _toggleReverse() {
+    setState(() => _reversed = !_reversed);
+    GStorage.putSetting(AppSettings.planReversed, _reversed);
+  }
+
+  /// 列显隐菜单里的一项：勾上即显示，点一次菜单不关，可以连着勾几列。
+  Widget _columnMenuItem(String key, String label) {
+    final on = _columns.contains(key);
+    return MenuItemButton(
+      closeOnActivate: false,
+      onPressed: () => _toggleColumn(key, !on),
+      leadingIcon: Icon(
+        on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+        size: 20,
+      ),
+      child: Text(label),
+    );
+  }
 
   @override
   void initState() {
@@ -107,8 +162,10 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
         body: const Center(child: Text('这个计划已经不在了')),
       );
     }
+    // 倒序只在展示层做：排序模式（拖拽）里必须用真实顺序，否则拖完对不上。
+    final keys = _reversed && !_sorting ? _order.reversed : _order;
     final entries = [
-      for (final key in _order) LibraryStore.instance.animeByKey(key),
+      for (final key in keys) LibraryStore.instance.animeByKey(key),
     ].whereType<AnimeEntry>().toList();
     return PopScope(
       canPop: !_sorting,
@@ -140,7 +197,37 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                     child: const Text('取消'),
                   ),
                 ]
-              : null,
+              : [
+                  // 升降序：把当前顺序整体倒过来，不写回计划里存的顺序。
+                  // 默认（正序）箭头朝下，倒序时朝上。
+                  IconButton(
+                    tooltip: _reversed ? '当前倒序，点击改成正序' : '当前正序，点击改成倒序',
+                    onPressed: _toggleReverse,
+                    icon: Icon(
+                      _reversed
+                          ? Icons.arrow_upward_rounded
+                          : Icons.arrow_downward_rounded,
+                    ),
+                  ),
+                  // 列显隐：番剧名固定显示，不在菜单里。
+                  KazumiMenuButton(
+                    animated: true,
+                    // 右边缘贴着按钮往下展开；默认是左对齐，会歪到左边去。
+                    style: const MenuStyle(
+                      alignment: AlignmentDirectional.topEnd,
+                    ),
+                    menuChildren: [
+                      _columnMenuItem('cover', '图片'),
+                      _columnMenuItem('air', '放送'),
+                      _columnMenuItem('tags', '标签'),
+                    ],
+                    builder: (context, toggle) => IconButton(
+                      tooltip: '显示哪些列',
+                      onPressed: toggle,
+                      icon: const Icon(Icons.view_column_outlined),
+                    ),
+                  ),
+                ],
         ),
         floatingActionButton: _sorting
             ? null
@@ -155,7 +242,12 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           bottom: false,
           child: Column(
             children: [
-              _PlanTableHeader(sorting: _sorting),
+              _PlanTableHeader(
+                sorting: _sorting,
+                showCover: _showCover,
+                showAir: _showAir,
+                showTags: _showTags,
+              ),
               Divider(
                 height: 1,
                 color: Theme.of(context).colorScheme.outlineVariant,
@@ -178,6 +270,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                             entry: entry,
                             index: index,
                             sorting: _sorting,
+                            showCover: _showCover,
+                            showAir: _showAir,
+                            showTags: _showTags,
                             onTap: () => _openDetail(entry),
                             onAction: (action) {
                               switch (action) {
@@ -202,9 +297,17 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
 }
 
 class _PlanTableHeader extends StatelessWidget {
-  const _PlanTableHeader({required this.sorting});
+  const _PlanTableHeader({
+    required this.sorting,
+    required this.showCover,
+    required this.showAir,
+    required this.showTags,
+  });
 
   final bool sorting;
+  final bool showCover;
+  final bool showAir;
+  final bool showTags;
 
   @override
   Widget build(BuildContext context) {
@@ -216,12 +319,15 @@ class _PlanTableHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
       child: Row(
         children: [
-          SizedBox(width: sorting ? 52 : 28),
-          SizedBox(width: 40),
-          const SizedBox(width: 12),
+          // 序号列已经去掉；排序模式下这里只留拖拽把手的宽度。
+          if (sorting) const SizedBox(width: 34),
+          if (showCover) ...[
+            const SizedBox(width: 40),
+            const SizedBox(width: 12),
+          ],
           Expanded(flex: 4, child: Text('标题', style: style)),
-          Expanded(flex: 2, child: Text('放送', style: style)),
-          Expanded(flex: 3, child: Text('标签', style: style)),
+          if (showAir) Expanded(flex: 2, child: Text('放送', style: style)),
+          if (showTags) Expanded(flex: 3, child: Text('标签', style: style)),
           const SizedBox(width: 40),
         ],
       ),
@@ -235,6 +341,9 @@ class _PlanRow extends StatelessWidget {
     required this.entry,
     required this.index,
     required this.sorting,
+    required this.showCover,
+    required this.showAir,
+    required this.showTags,
     required this.onTap,
     required this.onAction,
   });
@@ -242,6 +351,9 @@ class _PlanRow extends StatelessWidget {
   final AnimeEntry entry;
   final int index;
   final bool sorting;
+  final bool showCover;
+  final bool showAir;
+  final bool showTags;
   final VoidCallback onTap;
   final ValueChanged<_PlanRowAction> onAction;
 
@@ -264,53 +376,33 @@ class _PlanRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
+                // 序号已去掉，排序模式下只留拖拽把手。
                 if (sorting)
                   SizedBox(
-                    width: 52,
-                    child: Row(
-                      children: [
-                        ReorderableDragStartListener(
-                          index: index,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Icon(
-                              Icons.drag_indicator_rounded,
-                              size: 18,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${index + 1}'.padLeft(2, '0'),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  SizedBox(
-                    width: 28,
-                    child: Text(
-                      '${index + 1}'.padLeft(2, '0'),
-                      style: theme.textTheme.labelSmall?.copyWith(
+                    width: 34,
+                    child: ReorderableDragStartListener(
+                      index: index,
+                      child: Icon(
+                        Icons.drag_indicator_rounded,
+                        size: 18,
                         color: colors.onSurfaceVariant,
                       ),
                     ),
                   ),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    width: 40,
-                    height: 54,
-                    child: EntryCover(
-                      url: entry.coverSource,
-                      placeholderColor: colors.surfaceContainerHighest,
+                if (showCover) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(
+                      width: 40,
+                      height: 54,
+                      child: EntryCover(
+                        url: entry.coverSource,
+                        placeholderColor: colors.surfaceContainerHighest,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   flex: 4,
                   child: Text(
@@ -322,39 +414,38 @@ class _PlanRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    quarterLabelFromAirDate(entry.airDate),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                if (showAir)
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      quarterLabelFromAirDate(entry.airDate),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
-                Expanded(flex: 3, child: _TagCell(tags: entry.personalTags)),
+                if (showTags)
+                  Expanded(flex: 3, child: _TagCell(tags: entry.personalTags)),
                 if (sorting)
                   const SizedBox(width: 40)
                 else
                   SizedBox(
                     width: 40,
-                    child: PopupMenuButton<_PlanRowAction>(
-                      tooltip: '更多',
-                      position: PopupMenuPosition.under,
-                      icon: const Icon(Icons.more_horiz, size: 20),
-                      onSelected: onAction,
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: _PlanRowAction.detail,
-                          child: Text('详情页'),
+                    child: KazumiMoreButton(
+                      menuChildren: [
+                        KazumiMenuItem(
+                          label: '详情页',
+                          onPressed: () => onAction(_PlanRowAction.detail),
                         ),
-                        PopupMenuItem(
-                          value: _PlanRowAction.sort,
-                          child: Text('排序'),
+                        KazumiMenuItem(
+                          label: '排序',
+                          onPressed: () => onAction(_PlanRowAction.sort),
                         ),
-                        PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: _PlanRowAction.delete,
-                          child: Text('删除'),
+                        const KazumiMenuDivider(),
+                        KazumiMenuItem(
+                          label: '删除',
+                          destructive: true,
+                          onPressed: () => onAction(_PlanRowAction.delete),
                         ),
                       ],
                     ),

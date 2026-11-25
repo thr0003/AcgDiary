@@ -103,7 +103,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
                     title: const Text('错误日志'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onPressed: (_) =>
-                        context.pushNamed('/settings/storage/logs'),
+                        context.pushNamed('/tab/settings/storage/logs'),
                   ),
                 ],
               ),

@@ -59,7 +59,7 @@ class AboutPage extends StatelessWidget {
                     const AboutLinkTile.route(
                       icon: Icons.favorite_outline_rounded,
                       title: '致谢',
-                      route: '/settings/about/credits',
+                      route: '/tab/settings/about/credits',
                       enabled: false,
                     ),
                     const AboutLinkTile(
@@ -71,7 +71,7 @@ class AboutPage extends StatelessWidget {
                     const AboutLinkTile.route(
                       icon: Icons.description_outlined,
                       title: '第三方许可证',
-                      route: '/settings/about/license',
+                      route: '/tab/settings/about/license',
                       enabled: false,
                     ),
                   ],

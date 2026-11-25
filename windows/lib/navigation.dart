@@ -4,11 +4,11 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 final rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// 可选的启动页。顺序即设置页里的展示顺序。
+/// 时间表已收纳进「小组件」，不再是 tab，故不在此列。
 const startupRoutes = <String>[
   '/tab/diary/',
   '/tab/anime/',
-  '/tab/timeline/',
-  '/settings/',
+  '/tab/settings/',
 ];
 
 const defaultStartupRoute = '/tab/diary/';

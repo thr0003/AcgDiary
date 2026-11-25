@@ -22,8 +22,7 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
   static const Map<String, String> defaultPageMap = {
     '/tab/diary/': '日记',
     '/tab/anime/': '番剧',
-    '/tab/timeline/': '时间表',
-    '/settings/': '设置',
+    '/tab/settings/': '设置',
   };
 
   @override

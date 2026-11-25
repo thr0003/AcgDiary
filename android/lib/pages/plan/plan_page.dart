@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/entry/anime_plan.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
@@ -326,23 +327,21 @@ class _PlanCard extends StatelessWidget {
               if (sorting)
                 const SizedBox(width: 8)
               else
-                PopupMenuButton<_PlanMenuAction>(
-                  tooltip: '更多',
-                  position: PopupMenuPosition.under,
-                  onSelected: onAction,
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: _PlanMenuAction.rename,
-                      child: Text('重命名'),
+                KazumiMoreButton(
+                  menuChildren: [
+                    KazumiMenuItem(
+                      label: '重命名',
+                      onPressed: () => onAction(_PlanMenuAction.rename),
                     ),
-                    PopupMenuItem(
-                      value: _PlanMenuAction.sort,
-                      child: Text('排序'),
+                    KazumiMenuItem(
+                      label: '排序',
+                      onPressed: () => onAction(_PlanMenuAction.sort),
                     ),
-                    PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _PlanMenuAction.delete,
-                      child: Text('删除'),
+                    const KazumiMenuDivider(),
+                    KazumiMenuItem(
+                      label: '删除',
+                      destructive: true,
+                      onPressed: () => onAction(_PlanMenuAction.delete),
                     ),
                   ],
                 ),
