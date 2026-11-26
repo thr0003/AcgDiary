@@ -1059,6 +1059,56 @@ class _StatusMenuButton extends StatelessWidget {
   }
 }
 
+/// 空值只显示一个破折号。破折号只有一个字宽，贴着列左边缘会显得比上方的
+/// 列标题偏左，所以按列标题的字数补一点左距，让它落在标题文字的中心下方：
+/// 标题 n 个字、破折号 1 个字，两边各让 (n-1)/2 个字宽。汉字按 labelSmall
+/// 的字号 11dp 估算，破折号自身也接近一字宽。
+double _dashInset(String text, String columnTitle) =>
+    text.trim() == '—' ? (columnTitle.length - 1) * 5.5 : 0;
+
+/// 详细信息表的列间距与三列的最小宽度。日期列按最长文本「2025.12.19」（约 54.4）
+/// 留出余量定下限，屏幕再窄也不会把日期挤成省略号 —— 空间不够时只压缩标题；
+/// 空间富余时（桌面宽屏）按 4:2:2:2 的比例一起放大，排布才均匀。
+const double _detailColGap = 10;
+const double _detailQuarterMinWidth = 70;
+const double _detailDateMinWidth = 58;
+
+/// 算好的列宽。表头标题列比数据行宽出封面那 56：表头没有封面占位，
+/// 靠这 56 抵消下方封面，后面三列的起点才能和数据行对齐。
+class _DetailColumns {
+  const _DetailColumns({
+    required this.headTitle,
+    required this.rowTitle,
+    required this.quarter,
+    required this.date,
+  });
+
+  final double headTitle;
+  final double rowTitle;
+  final double quarter;
+  final double date;
+
+  static _DetailColumns of(double maxWidth, {required bool showCover}) {
+    const pad = 32.0; // 行 / 表头左右各 16
+    const cover = 56.0; // 封面 44 + 右侧 12
+    final rowInner = maxWidth - pad - (showCover ? cover : 0);
+    // 先按 4:2:2:2 十等份算比例宽度，不够最小值的用最小值。
+    final unit = (rowInner - _detailColGap * 3) / 10;
+    final quarter = unit * 2 > _detailQuarterMinWidth
+        ? unit * 2
+        : _detailQuarterMinWidth;
+    final date = unit * 2 > _detailDateMinWidth ? unit * 2 : _detailDateMinWidth;
+    final rawTitle = rowInner - _detailColGap * 3 - quarter - date * 2;
+    final rowTitle = rawTitle > 0 ? rawTitle : 0.0;
+    return _DetailColumns(
+      headTitle: rowTitle + (showCover ? cover : 0),
+      rowTitle: rowTitle,
+      quarter: quarter,
+      date: date,
+    );
+  }
+}
+
 class _DetailTable extends StatelessWidget {
   const _DetailTable({
     required this.entries,
@@ -1076,50 +1126,85 @@ class _DetailTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final rows = <Widget>[
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-        child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = _DetailColumns.of(
+          constraints.maxWidth,
+          showCover: showCover,
+        );
+        return Column(
           children: [
-            SizedBox(
-              width: showCover ? 56 : 32,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  tooltip: showCover ? '隐藏封面列' : '显示封面列',
-                  iconSize: 16,
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onToggleCover,
-                  icon: Icon(
-                    showCover
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 16,
-                  ),
+            // 表头放在滚动区外面：列表往下滑时这一行一直置顶。
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+              child: SizedBox(
+                height: 40,
+                child: Row(
+                  children: [
+                    // 标题与眼睛永远贴在行首：开关封面列时这块位置都不动。
+                    SizedBox(
+                      width: cols.headTitle,
+                      child: Row(
+                        children: [
+                          _headText(theme, '标题'),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: showCover ? '隐藏封面列' : '显示封面列',
+                            iconSize: 16,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 24,
+                              height: 24,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onToggleCover,
+                            icon: Icon(
+                              showCover
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: _detailColGap),
+                    SizedBox(
+                      width: cols.quarter,
+                      child: _headText(theme, '放送'),
+                    ),
+                    const SizedBox(width: _detailColGap),
+                    SizedBox(
+                      width: cols.date,
+                      child: _headText(theme, '开始看'),
+                    ),
+                    const SizedBox(width: _detailColGap),
+                    SizedBox(
+                      width: cols.date,
+                      child: _headText(theme, '看完'),
+                    ),
+                  ],
                 ),
               ),
             ),
-            Expanded(flex: 4, child: _headText(theme, '标题')),
-            Expanded(flex: 2, child: _headText(theme, '放送')),
-            Expanded(flex: 2, child: _headText(theme, '开始看')),
-            Expanded(flex: 2, child: _headText(theme, '看完')),
+            Divider(height: 1, color: colors.outlineVariant),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  for (final entry in entries)
+                    _DetailRow(
+                      entry: entry,
+                      showCover: showCover,
+                      cols: cols,
+                      onTap: () => onTap(entry),
+                    ),
+                ],
+              ),
+            ),
           ],
-        ),
-      ),
-      Divider(height: 1, color: colors.outlineVariant),
-    ];
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        ...rows,
-        for (final entry in entries)
-          _DetailRow(
-            entry: entry,
-            showCover: showCover,
-            onTap: () => onTap(entry),
-          ),
-      ],
+        );
+      },
     );
   }
 
@@ -1141,11 +1226,13 @@ class _DetailRow extends StatefulWidget {
   const _DetailRow({
     required this.entry,
     required this.showCover,
+    required this.cols,
     required this.onTap,
   });
 
   final AnimeEntry entry;
   final bool showCover;
+  final _DetailColumns cols;
   final VoidCallback onTap;
 
   @override
@@ -1161,6 +1248,9 @@ class _DetailRowState extends State<_DetailRow> {
     final colors = theme.colorScheme;
     final entry = widget.entry;
     final pad = widget.showCover ? 8.0 : 10.0;
+    final quarter = quarterLabelFromAirDate(entry.airDate);
+    final startText = entry.startCellLabel;
+    final finishText = entry.finishCellLabel;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1188,48 +1278,66 @@ class _DetailRowState extends State<_DetailRow> {
                       child: _cover(entry),
                     ),
                   ),
-                )
-              else
-                const SizedBox(width: 32),
-              Expanded(
-                flex: 4,
+                ),
+              SizedBox(
+                width: widget.cols.rowTitle,
                 child: Text(
                   entry.displayTitle,
-                  maxLines: 1,
+                  // 有封面时行高由 60 高的封面撑着，标题最多用满三行
+                  // （一行够用就自然只占一行），再长才省略。
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  quarterLabelFromAirDate(entry.airDate),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+              const SizedBox(width: _detailColGap),
+              SizedBox(
+                width: widget.cols.quarter,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: _dashInset(quarter, '放送'),
+                  ),
+                  child: Text(
+                    quarter,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  entry.startCellLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+              const SizedBox(width: _detailColGap),
+              SizedBox(
+                width: widget.cols.date,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: _dashInset(startText, '开始看'),
+                  ),
+                  child: Text(
+                    startText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  entry.finishCellLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+              const SizedBox(width: _detailColGap),
+              SizedBox(
+                width: widget.cols.date,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: _dashInset(finishText, '看完'),
+                  ),
+                  child: Text(
+                    finishText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
@@ -247,6 +249,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                 showCover: _showCover,
                 showAir: _showAir,
                 showTags: _showTags,
+                onToggleCover: () => _toggleColumn('cover', !_showCover),
               ),
               Divider(
                 height: 1,
@@ -296,18 +299,79 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   }
 }
 
+/// 计划表的列间距与最小宽度。空间不够时只压缩标题（底线 56：「标题」两字
+/// 加眼睛按钮），标签列最后让位；放送列锁在 70，「2006年10月」不会被折成
+/// 两行。空间富余时（桌面宽屏）按 4:2:3 的比例一起放大，排布才均匀。
+const double _planColGap = 10;
+const double _planAirMinWidth = 70;
+const double _planTagMinWidth = 80;
+const double _planTagFloorWidth = 40;
+const double _planTitleMinWidth = 56;
+
+/// 行首固定占位：封面 40 + 右侧 12。
+const double _planCoverSpan = 52;
+
+/// 算好的列宽。表头标题列比数据行宽出封面那 [_planCoverSpan]：表头左边没有
+/// 封面，「标题 + 眼睛」又要永远贴行首，多出来的宽度就落在列内右侧的空白上，
+/// 这样后面的「放送 / 标签」起点才能和数据行对齐，切换图片列时也不跳动。
+class _PlanColumns {
+  const _PlanColumns({required this.title, required this.air, required this.tag});
+
+  final double title;
+  final double air;
+  final double tag;
+
+  static _PlanColumns of(
+    double maxWidth, {
+    required bool showCover,
+    required bool showAir,
+    required bool showTags,
+    required bool sorting,
+  }) {
+    const pad = 32.0; // 行左右各 16
+    const drag = 34.0; // 排序模式的拖拽把手
+    const more = 40.0; // 行尾「更多」
+    final fixed =
+        pad + (showCover ? _planCoverSpan : 0) + (sorting ? drag : 0) + more;
+    // 标题后、放送后、标签后各一个间距。
+    final gaps = 1 + (showAir ? 1 : 0) + (showTags ? 1 : 0);
+    final flex = 4 + (showAir ? 2 : 0) + (showTags ? 3 : 0);
+    final inner = maxWidth - fixed - _planColGap * gaps;
+    final unit = inner > 0 ? inner / flex : 0.0;
+    var air = showAir ? math.max(unit * 2, _planAirMinWidth) : 0.0;
+    var tag = showTags ? math.max(unit * 3, _planTagMinWidth) : 0.0;
+    var title = inner - air - tag;
+    if (title < _planTitleMinWidth) {
+      // 窄屏极值：标题先保底，标签让位到 40，实在不够才动放送。
+      var need = _planTitleMinWidth - title;
+      final cut = math.min(need, math.max(0.0, tag - _planTagFloorWidth));
+      tag -= cut;
+      need -= cut;
+      if (need > 0) air = math.max(0.0, air - need);
+      title = inner - air - tag;
+    }
+    return _PlanColumns(
+      title: math.max(0.0, title),
+      air: air,
+      tag: tag,
+    );
+  }
+}
+
 class _PlanTableHeader extends StatelessWidget {
   const _PlanTableHeader({
     required this.sorting,
     required this.showCover,
     required this.showAir,
     required this.showTags,
+    required this.onToggleCover,
   });
 
   final bool sorting;
   final bool showCover;
   final bool showAir;
   final bool showTags;
+  final VoidCallback onToggleCover;
 
   @override
   Widget build(BuildContext context) {
@@ -315,22 +379,66 @@ class _PlanTableHeader extends StatelessWidget {
     final style = theme.textTheme.labelSmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      child: Row(
-        children: [
-          // 序号列已经去掉；排序模式下这里只留拖拽把手的宽度。
-          if (sorting) const SizedBox(width: 34),
-          if (showCover) ...[
-            const SizedBox(width: 40),
-            const SizedBox(width: 12),
-          ],
-          Expanded(flex: 4, child: Text('标题', style: style)),
-          if (showAir) Expanded(flex: 2, child: Text('放送', style: style)),
-          if (showTags) Expanded(flex: 3, child: Text('标签', style: style)),
-          const SizedBox(width: 40),
-        ],
-      ),
+    // 表头在滚动区外（见 build），往下滑时这一行一直置于顶部。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = _PlanColumns.of(
+          constraints.maxWidth,
+          showCover: showCover,
+          showAir: showAir,
+          showTags: showTags,
+          sorting: sorting,
+        );
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          // 高度固定：加了眼睛按钮后行高不能随图标大小变，切换图片列时不跳动。
+          child: SizedBox(
+            height: 30,
+            child: Row(
+              children: [
+                // 序号列已经去掉；排序模式下这里只留拖拽把手的宽度。
+                if (sorting) const SizedBox(width: 34),
+                SizedBox(
+                  width: cols.title + (showCover ? _planCoverSpan : 0),
+                  child: Row(
+                    children: [
+                      Text('标题', style: style),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: showCover ? '隐藏图片列' : '显示图片列',
+                        iconSize: 16,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 24,
+                          height: 24,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onToggleCover,
+                        icon: Icon(
+                          showCover
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: _planColGap),
+                if (showAir) ...[
+                  SizedBox(width: cols.air, child: Text('放送', style: style)),
+                  const SizedBox(width: _planColGap),
+                ],
+                if (showTags) ...[
+                  SizedBox(width: cols.tag, child: Text('标签', style: style)),
+                  const SizedBox(width: _planColGap),
+                ],
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -362,99 +470,124 @@ class _PlanRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final watched = entry.status == AnimeStatus.watched;
-    return Material(
-      color: sorting
-          ? colors.surfaceContainerLow.withValues(alpha: 0.5)
-          : watched
-          ? colors.surfaceContainerHighest.withValues(alpha: 0.45)
-          : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Opacity(
-          opacity: watched ? 0.55 : 1,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                // 序号已去掉，排序模式下只留拖拽把手。
-                if (sorting)
-                  SizedBox(
-                    width: 34,
-                    child: ReorderableDragStartListener(
-                      index: index,
-                      child: Icon(
-                        Icons.drag_indicator_rounded,
-                        size: 18,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                if (showCover) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: SizedBox(
-                      width: 40,
-                      height: 54,
-                      child: EntryCover(
-                        url: entry.coverSource,
-                        placeholderColor: colors.surfaceContainerHighest,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    entry.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = _PlanColumns.of(
+          constraints.maxWidth,
+          showCover: showCover,
+          showAir: showAir,
+          showTags: showTags,
+          sorting: sorting,
+        );
+        return Material(
+          color: sorting
+              ? colors.surfaceContainerLow.withValues(alpha: 0.5)
+              : watched
+              ? colors.surfaceContainerHighest.withValues(alpha: 0.45)
+              : Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            child: Opacity(
+              opacity: watched ? 0.55 : 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
                 ),
-                if (showAir)
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      quarterLabelFromAirDate(entry.airDate),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                child: Row(
+                  children: [
+                    // 序号已去掉，排序模式下只留拖拽把手。
+                    if (sorting)
+                      SizedBox(
+                        width: 34,
+                        child: ReorderableDragStartListener(
+                          index: index,
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (showCover) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: SizedBox(
+                          width: 40,
+                          height: 54,
+                          child: EntryCover(
+                            url: entry.coverSource,
+                            placeholderColor: colors.surfaceContainerHighest,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    SizedBox(
+                      width: cols.title,
+                      child: Text(
+                        entry.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                if (showTags)
-                  Expanded(flex: 3, child: _TagCell(tags: entry.personalTags)),
-                if (sorting)
-                  const SizedBox(width: 40)
-                else
-                  SizedBox(
-                    width: 40,
-                    child: KazumiMoreButton(
-                      menuChildren: [
-                        KazumiMenuItem(
-                          label: '详情页',
-                          onPressed: () => onAction(_PlanRowAction.detail),
+                    const SizedBox(width: _planColGap),
+                    if (showAir) ...[
+                      SizedBox(
+                        width: cols.air,
+                        child: Text(
+                          quarterLabelFromAirDate(entry.airDate),
+                          // 宽度已经锁死，不让它折成两行把行高顶起来。
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
-                        KazumiMenuItem(
-                          label: '排序',
-                          onPressed: () => onAction(_PlanRowAction.sort),
+                      ),
+                      const SizedBox(width: _planColGap),
+                    ],
+                    if (showTags) ...[
+                      SizedBox(
+                        width: cols.tag,
+                        child: _TagCell(tags: entry.personalTags),
+                      ),
+                      const SizedBox(width: _planColGap),
+                    ],
+                    if (sorting)
+                      const SizedBox(width: 40)
+                    else
+                      SizedBox(
+                        width: 40,
+                        child: KazumiMoreButton(
+                          menuChildren: [
+                            KazumiMenuItem(
+                              label: '详情页',
+                              onPressed: () => onAction(_PlanRowAction.detail),
+                            ),
+                            KazumiMenuItem(
+                              label: '排序',
+                              onPressed: () => onAction(_PlanRowAction.sort),
+                            ),
+                            const KazumiMenuDivider(),
+                            KazumiMenuItem(
+                              label: '删除',
+                              destructive: true,
+                              onPressed: () => onAction(_PlanRowAction.delete),
+                            ),
+                          ],
                         ),
-                        const KazumiMenuDivider(),
-                        KazumiMenuItem(
-                          label: '删除',
-                          destructive: true,
-                          onPressed: () => onAction(_PlanRowAction.delete),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -469,10 +602,15 @@ class _TagCell extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     if (tags.isEmpty) {
-      return Text(
-        '—',
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: colors.onSurfaceVariant,
+      // 表头是「标签」两个字，破折号只有一字宽，往右让半个字宽才落在
+      // 标题文字的中心下方（同详细信息表的规则）。
+      return Padding(
+        padding: const EdgeInsets.only(left: 5.5),
+        child: Text(
+          '—',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
         ),
       );
     }

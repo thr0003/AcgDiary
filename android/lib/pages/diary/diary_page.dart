@@ -20,6 +20,10 @@ import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 
+/// 日历卡片的展开态：只在本次运行内记忆（切 tab、页面重建都不重置），
+/// 但**不写盘** —— 应用重启后回到默认展开（用户 2026-11-26 明确要求）。
+bool _calendarExpandedMemory = true;
+
 class DiaryPage extends StatefulWidget {
   const DiaryPage({super.key});
 
@@ -72,8 +76,9 @@ class _DiaryPageState extends State<DiaryPage> {
   bool _newestFirst = GStorage.getSetting(AppSettings.diarySortNewest);
   int _memoryIndex = 0;
 
-  /// 窄屏上顶部日历是否展开。默认收起成一行，点箭头才铺开整月。
-  bool _calendarExpanded = false;
+  /// 窄屏上顶部日历是否展开。默认展开，点箭头收起；
+  /// 展开 / 折叠只在本次运行内记住（[_calendarExpandedMemory]），重启回默认展开。
+  bool _calendarExpanded = _calendarExpandedMemory;
 
   /// 本轮抽出来的回忆（最多 [_memoryPerSession] 条，顺序随机）。
   List<_MemoryItem> _memories = const [];
@@ -536,9 +541,10 @@ class _DiaryPageState extends State<DiaryPage> {
                     diaryDates: LibraryStore.instance.diaryDates,
                     selectedDate: _focusDate,
                     expanded: _calendarExpanded,
-                    onToggleExpanded: () => setState(
-                      () => _calendarExpanded = !_calendarExpanded,
-                    ),
+                    onToggleExpanded: () => setState(() {
+                      _calendarExpanded = !_calendarExpanded;
+                      _calendarExpandedMemory = _calendarExpanded;
+                    }),
                     onOpenFilter: _openFilterPanel,
                     onDateSelected: (date) => _jumpToDate(date),
                   ),
@@ -1566,7 +1572,7 @@ class _DiaryCardState extends State<_DiaryCard> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      dayMonthLabel(widget.diary.dateTime),
+                      fullDateLabel(widget.diary.dateTime),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

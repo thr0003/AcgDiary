@@ -311,7 +311,32 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final dayController = TextEditingController(
       text: day > 0 ? '$day' : '',
     );
+    final yearFocus = FocusNode();
+    final monthFocus = FocusNode();
+    final dayFocus = FocusNode();
+    // 打开即落在第一个还没填的框；三个都填了就落「日」，光标放到末尾。
+    final FocusNode targetFocus;
+    final TextEditingController targetController;
+    if (year <= 0) {
+      targetFocus = yearFocus;
+      targetController = yearController;
+    } else if (month <= 0) {
+      targetFocus = monthFocus;
+      targetController = monthController;
+    } else {
+      targetFocus = dayFocus;
+      targetController = dayController;
+    }
     String? error;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      targetFocus.requestFocus();
+      final text = targetController.text;
+      if (text.isNotEmpty) {
+        targetController.selection = TextSelection.collapsed(
+          offset: text.length,
+        );
+      }
+    });
     final result = await showDialog<({int year, int month, int day})>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -375,6 +400,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                         flex: 5,
                         child: _NumberField(
                           controller: yearController,
+                          focusNode: yearFocus,
                           label: '年',
                           maxLength: 4,
                         ),
@@ -384,6 +410,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                         flex: 3,
                         child: _NumberField(
                           controller: monthController,
+                          focusNode: monthFocus,
                           label: '月',
                           maxLength: 2,
                         ),
@@ -393,6 +420,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                         flex: 3,
                         child: _NumberField(
                           controller: dayController,
+                          focusNode: dayFocus,
                           label: '日',
                           maxLength: 2,
                         ),
@@ -424,6 +452,9 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     );
     for (final controller in [yearController, monthController, dayController]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    }
+    for (final node in [yearFocus, monthFocus, dayFocus]) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
     }
     if (result == null || !mounted) return;
 
@@ -1622,16 +1653,19 @@ class _NumberField extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.maxLength,
+    this.focusNode,
   });
 
   final TextEditingController controller;
   final String label;
   final int maxLength;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       keyboardType: TextInputType.number,
       inputFormatters: [
         FilteringTextInputFormatter.digitsOnly,
