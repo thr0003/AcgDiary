@@ -116,7 +116,7 @@ class _TierListPageState extends State<TierListPage> {
     if (name == null || !mounted) return;
     final project = await WidgetStore.instance.createTierList(name);
     if (!mounted) return;
-    await context.pushNamed('/tab/widgets/tier/${project.id}');
+    await context.pushNamed('/tier/${project.id}');
   }
 
   Future<void> _rename(TierListProject project) async {
@@ -225,7 +225,7 @@ class _TierListPageState extends State<TierListPage> {
                         onTap: _sorting
                             ? null
                             : () => context.pushNamed(
-                                '/tab/widgets/tier/${project.id}',
+                                '/tier/${project.id}',
                               ),
                         onAction: (action) {
                           switch (action) {

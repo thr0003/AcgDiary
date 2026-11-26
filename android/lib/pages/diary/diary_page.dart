@@ -19,6 +19,7 @@ import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 /// 日历卡片的展开态：只在本次运行内记忆（切 tab、页面重建都不重置），
 /// 但**不写盘** —— 应用重启后回到默认展开（用户 2026-11-26 明确要求）。
@@ -288,6 +289,13 @@ class _DiaryPageState extends State<DiaryPage> {
     setState(() {});
   }
 
+  /// 点卡片先进查看页（只读），要改再在查看页点「编辑」。
+  Future<void> _openDetail(DiaryEntry diary) async {
+    await context.pushNamed('/diaryDetail/${diary.id}');
+    if (!mounted) return;
+    setState(() {});
+  }
+
   int get _earliestYear {
     var year = _visibleMonth.value.year;
     for (final diary in LibraryStore.instance.allDiaries) {
@@ -477,6 +485,22 @@ class _DiaryPageState extends State<DiaryPage> {
     final memoryIndex = memories.isEmpty
         ? 0
         : _memoryIndex.clamp(0, memories.length - 1);
+    // 横屏 / 竖屏分流只看方向，不加宽度断点、不判设备类型（用户 2026-11-26 定）。
+    // 手机与平板的细分适配留到后面单独做，这里按同一套排。
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final memoryCard = _MemorySwipe(
+      enabled: memories.length > 1,
+      onSwipe: _swipeMemory,
+      child: _MemoryCard(
+        items: memories,
+        index: memoryIndex,
+        onSelect: _selectMemory,
+        onTap: memories.isEmpty
+            ? null
+            : () => _openMemory(memories[memoryIndex]),
+      ),
+    );
 
     return Scaffold(
       appBar: SysAppBar(
@@ -515,6 +539,7 @@ class _DiaryPageState extends State<DiaryPage> {
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: '新建日记',
+        shape: const CircleBorder(),
         onPressed: () => _openEditor(),
         child: const Icon(Icons.add),
       ),
@@ -528,26 +553,33 @@ class _DiaryPageState extends State<DiaryPage> {
           ValueListenableBuilder<DateTime>(
             valueListenable: _visibleMonth,
             builder: (context, month, _) {
+              final calendar = _FullMonthCalendar(
+                month: month,
+                diaryDates: LibraryStore.instance.diaryDates,
+                selectedDate: _focusDate,
+                // 横屏强制展开：右边回忆卡的高度要拿日历去撑，一收起来右卡
+                // 就塌成一条；把手在横屏也白占 24dp，干脆不画。
+                expanded: landscape || _calendarExpanded,
+                showToggle: !landscape,
+                onToggleExpanded: () => setState(() {
+                  _calendarExpanded = !_calendarExpanded;
+                  _calendarExpandedMemory = _calendarExpanded;
+                }),
+                onOpenFilter: _openFilterPanel,
+                onDateSelected: (date) => _jumpToDate(date),
+              );
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: TonalCard(
                   // 收起时别把内边距压得太狠：原来上下 4/8，年月标题和箭头几乎
                   // 贴住卡片边缘，卡片显得很扁；放宽到上下 10，和展开态同一档。
-                  padding: _calendarExpanded
+                  padding: (landscape || _calendarExpanded)
                       ? const EdgeInsets.fromLTRB(14, 12, 14, 14)
                       : const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: _FullMonthCalendar(
-                    month: month,
-                    diaryDates: LibraryStore.instance.diaryDates,
-                    selectedDate: _focusDate,
-                    expanded: _calendarExpanded,
-                    onToggleExpanded: () => setState(() {
-                      _calendarExpanded = !_calendarExpanded;
-                      _calendarExpandedMemory = _calendarExpanded;
-                    }),
-                    onOpenFilter: _openFilterPanel,
-                    onDateSelected: (date) => _jumpToDate(date),
-                  ),
+                  // 横屏：日历在左、回忆卡在右，合成顶部一张卡常驻（与电脑版同款）。
+                  child: landscape
+                      ? _landscapeHeader(calendar, memoryCard)
+                      : calendar,
                 ),
               );
             },
@@ -561,33 +593,25 @@ class _DiaryPageState extends State<DiaryPage> {
               child: CustomScrollView(
               controller: _scroll,
               slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
-                    // 是带底色的 Material，不需要再套一层 TonalCard。
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: SizedBox(
-                      // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
-                      // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
-                      // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
-                      height: (MediaQuery.sizeOf(context).height * 0.23)
-                          .clamp(112.0, 190.0)
-                          .toDouble(),
-                      child: _MemorySwipe(
-                        enabled: memories.length > 1,
-                        onSwipe: _swipeMemory,
-                        child: _MemoryCard(
-                          items: memories,
-                          index: memoryIndex,
-                          onSelect: _selectMemory,
-                          onTap: memories.isEmpty
-                              ? null
-                              : () => _openMemory(memories[memoryIndex]),
-                        ),
+                // 竖屏的回忆卡留在滚动区最前面，跟日记列表一起向上滚走；
+                // 横屏它已经在顶部右半边了，这里不再重复放一份。
+                if (!landscape)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
+                      // 是带底色的 Material，不需要再套一层 TonalCard。
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: SizedBox(
+                        // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
+                        // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
+                        // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
+                        height: (MediaQuery.sizeOf(context).height * 0.23)
+                            .clamp(112.0, 190.0)
+                            .toDouble(),
+                        child: memoryCard,
                       ),
                     ),
                   ),
-                ),
                 if (items.isEmpty)
                   // 空状态铺满剩下的高度。
                   SliverFillRemaining(
@@ -615,9 +639,9 @@ class _DiaryPageState extends State<DiaryPage> {
                           ),
                           diary: diary,
                           animeTitle: _animeTitle(diary),
-                          // 卡片不画焦点边框：进编辑页再返回会残留一圈 primary
+                          // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
                           // 描边，看起来像选中框（focus 只用于日历选中）。
-                          onTap: () => _openEditor(diary: diary),
+                          onTap: () => _openDetail(diary),
                         );
                       },
                     ),
@@ -628,6 +652,34 @@ class _DiaryPageState extends State<DiaryPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// 横屏顶部行：左列整月日历（296 宽），右列回忆卡铺满剩余宽度。
+  ///
+  /// 回忆卡高度不能靠 `IntrinsicHeight` 去对齐日历：量 intrinsic 会向下问到
+  /// 回忆卡里的封面组件 `EntryCover`，而它内部是 `LayoutBuilder`，Flutter 明确
+  /// 不允许 `LayoutBuilder` 回答 intrinsic 查询 —— debug 下直接断言失败
+  /// （RenderBox was not laid out），release 剥掉断言才看不出来。
+  /// 这里改用 `Stack`：`Row` 先按日历定出高度，再 `Positioned.fill` 铺满同高。
+  Widget _landscapeHeader(Widget calendar, Widget memoryCard) {
+    // 与电脑版同一组数字：日历 296 + 间隔 18。
+    const calendarWidth = 296.0;
+    const gap = 18.0;
+    return Stack(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: calendarWidth, child: calendar),
+            const SizedBox(width: gap),
+          ],
+        ),
+        Positioned.fill(
+          left: calendarWidth + gap,
+          child: memoryCard,
+        ),
+      ],
     );
   }
 
@@ -973,6 +1025,7 @@ class _FullMonthCalendar extends StatelessWidget {
     required this.diaryDates,
     required this.selectedDate,
     required this.expanded,
+    this.showToggle = true,
     required this.onToggleExpanded,
     required this.onOpenFilter,
     required this.onDateSelected,
@@ -984,6 +1037,9 @@ class _FullMonthCalendar extends StatelessWidget {
 
   /// 是否展开整月；false 时只露「年月 + 箭头」这一行。
   final bool expanded;
+
+  /// 是否画底部的展开 / 收起把手。横屏强制展开，把手没用还白占 24dp。
+  final bool showToggle;
   final VoidCallback onToggleExpanded;
   final VoidCallback onOpenFilter;
   final ValueChanged<String> onDateSelected;
@@ -1086,34 +1142,37 @@ class _FullMonthCalendar extends StatelessWidget {
                 )
               : const SizedBox.shrink(),
         ),
-        const SizedBox(height: 2),
         // 展开 / 收起把手放在日期下方。收起时只剩年月 + 箭头，点箭头铺开整月。
         // 外面套一层 Material(圆) + CircleBorder，水波纹和按下高亮都是正圆，
         // 不再是一条横贯卡片的长条；热区仍按 40×24 算，好按。
-        Align(
-          child: SizedBox(
-            width: 40,
-            height: 24,
-            child: Material(
-              type: MaterialType.transparency,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onToggleExpanded,
-                child: Center(
-                  child: Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    size: 20,
-                    color: colors.onSurfaceVariant,
+        // 横屏不画：那边强制展开，留着只会白占 24dp 高度。
+        if (showToggle) ...[
+          const SizedBox(height: 2),
+          Align(
+            child: SizedBox(
+              width: 40,
+              height: 24,
+              child: Material(
+                type: MaterialType.transparency,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onToggleExpanded,
+                  child: Center(
+                    child: Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      size: 20,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -1526,11 +1585,11 @@ class _DiaryCardState extends State<_DiaryCard> {
     // 混成一片，卡片看不出那层淡色圆角底。用 onSurface 的 7% 叠在 surface 上，
     // 深浅主题、任何取色方案下都稳定有淡淡一层。
     final cardColor = Color.alphaBlend(
-      colors.onSurface.withValues(alpha: 0.07),
+      colors.onSurface.withValues(alpha: ClickFeedback.cardBaseAlpha),
       colors.surface,
     );
     final pressedColor = Color.alphaBlend(
-      colors.onSurface.withValues(alpha: 0.13),
+      colors.onSurface.withValues(alpha: ClickFeedback.cardPressedAlpha),
       cardColor,
     );
     return Padding(
@@ -1539,17 +1598,21 @@ class _DiaryCardState extends State<_DiaryCard> {
         color: _pressed ? pressedColor : cardColor,
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
-        animationDuration: const Duration(milliseconds: 160),
+        animationDuration: ClickFeedback.cardDuration,
         child: InkWell(
           onTap: widget.onTap,
           onHighlightChanged: _setPressed,
-          // 两端写死同一套：颜色取自 onSurface，不跟 ThemeData 的默认值走
-          // （桌面与安卓的主题装配不同，默认水波深浅会对不上）。
+          // 颜色与时长全部取自 `ClickFeedback`，不跟 ThemeData 默认走
+          // （安卓默认水波工厂是 InkSparkle，是触点炸星火而不是扩散圆环）。
           borderRadius: BorderRadius.circular(16),
-          splashColor: colors.onSurface.withValues(alpha: 0.10),
+          splashColor: colors.onSurface.withValues(
+            alpha: ClickFeedback.splashAlpha,
+          ),
           // 按住时的底色交给上面的 Material 变色，避免两层叠加。
           highlightColor: Colors.transparent,
-          hoverColor: colors.onSurface.withValues(alpha: 0.05),
+          hoverColor: colors.onSurface.withValues(
+            alpha: ClickFeedback.hoverAlpha,
+          ),
           focusColor: Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),

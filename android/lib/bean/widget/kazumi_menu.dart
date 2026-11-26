@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 typedef KazumiMenuBuilder =
     Widget Function(BuildContext context, VoidCallback? toggle);
@@ -149,9 +150,15 @@ class KazumiMoreButton extends StatelessWidget {
             child: InkWell(
               onTap: toggle,
               borderRadius: radius,
-              splashColor: colors.onSurface.withValues(alpha: 0.10),
-              highlightColor: colors.onSurface.withValues(alpha: 0.06),
-              hoverColor: colors.onSurface.withValues(alpha: 0.06),
+              splashColor: colors.onSurface.withValues(
+                alpha: ClickFeedback.splashAlpha,
+              ),
+              highlightColor: colors.onSurface.withValues(
+                alpha: ClickFeedback.highlightAlpha,
+              ),
+              hoverColor: colors.onSurface.withValues(
+                alpha: ClickFeedback.hoverAlpha,
+              ),
               focusColor: Colors.transparent,
               child: Icon(icon, size: iconSize, color: colors.onSurfaceVariant),
             ),

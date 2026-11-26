@@ -1,39 +1,120 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
 
 import 'package:acg_diary/services/library/backup_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 
-/// 全量备份编排：档案 / 日记 / 计划表 / 小组件 + 图片。
+/// 全量备份编排：档案 / 日记 / 计划表 / 小组件（+ 可选图片）。
 ///
 /// 本地导出导入和 WebDAV 同步共用这一套，保证两边字段一致。
+///
+/// 三条出口：
+/// - [buildMap] / [exportJson]：只有数据，几 MB，同步和日常备份用；
+/// - [exportZip]：数据 + 图片，zip 打包，图片按原始字节存，不膨胀；
+/// - [importFile]：`.zip` 和旧的 `.json` 都能读。
 class BackupService {
   BackupService._();
 
-  /// 构建完整备份数据。
-  ///
-  /// [includeImageCache] 默认 false：只打用户自己加的图（日记配图、小组件本地图）；
-  /// 网络封面缓存不带，导入后打开页面按 URL 重新抓。true 时连缓存一起打。
-  static Map<String, dynamic> buildMap({required bool includeImageCache}) {
+  /// 构建完整备份数据（不含图片）。
+  static Map<String, dynamic> buildMap() {
     final map = LibraryStore.instance.exportMap();
     map['widgets'] = WidgetStore.instance.exportBackupMap();
     return map;
   }
 
-  /// 导出 JSON 文本（图片 base64 内嵌）。
-  static Future<String> exportJson({required bool includeImageCache}) async {
-    final map = buildMap(includeImageCache: includeImageCache);
-    final images = await BackupImages.pack(map, includeCache: includeImageCache);
-    if (images.isNotEmpty) map[BackupImages.imagesKey] = images;
-    return const JsonEncoder.withIndent('  ').convert(map);
+  /// 导出 JSON 文本（只有数据）。
+  static Future<String> exportJson() async =>
+      const JsonEncoder.withIndent('  ').convert(buildMap());
+
+  /// 导出「数据 + 图片」到 zip。
+  ///
+  /// 结构：`data.json` + `images/<文件名>`。用 [ZipFileEncoder] 边写边落盘，
+  /// 不会把几百 MB 全塞进内存；图片用 store（不压缩）—— jpg / png 再压也
+  /// 省不了多少，反而慢。
+  static Future<({File file, int images})> exportZip({
+    required String targetPath,
+  }) async {
+    final map = buildMap();
+    final images = await BackupImages.collectFiles(map);
+    final encoder = ZipFileEncoder();
+    try {
+      // data.json 用默认压缩（文本能压掉八九成），图片走 store 不压。
+      encoder.create(targetPath);
+      encoder.addArchiveFile(
+        ArchiveFile.bytes(
+          BackupImages.zipDataEntry,
+          utf8.encode(const JsonEncoder.withIndent('  ').convert(map)),
+        ),
+      );
+      for (final item in images) {
+        await encoder.addFile(
+          item.file,
+          '${BackupImages.zipImagesPrefix}${item.name}',
+          ZipFileEncoder.store,
+        );
+      }
+    } finally {
+      await encoder.close();
+    }
+    return (file: File(targetPath), images: images.length);
   }
 
-  /// 导入：还原图片（并改写数据里的路径）→ 合并档案/日记/计划/小组件。
+  /// 导入任意备份文件：按扩展名分流。
+  ///
   /// 返回 (变更条数, 跳过条数, 还原图片数)。
+  static Future<({int changed, int skipped, int images})> importFile(
+    String path,
+  ) async {
+    if (path.toLowerCase().endsWith('.zip')) return _importZip(path);
+    final file = File(path);
+    return importJsonText(await file.readAsString());
+  }
+
+  /// 导入旧 JSON 文本（`images` 字段是 base64）。
   static Future<({int changed, int skipped, int images})> importJsonText(
     String text,
   ) async {
+    final map = _decode(text);
+    // 先还原图片并拿到「文件名 → 本机路径」，再改写数据里的路径。
+    final mapping = await BackupImages.restore(map);
+    return _merge(map, mapping);
+  }
+
+  static Future<({int changed, int skipped, int images})> _importZip(
+    String path,
+  ) async {
+    final input = InputFileStream(path);
+    String? dataText;
+    final files = <String, List<int>>{};
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      for (final entry in archive.files) {
+        if (!entry.isFile) continue;
+        if (entry.name == BackupImages.zipDataEntry) {
+          dataText = utf8.decode(entry.content, allowMalformed: true);
+          continue;
+        }
+        if (!entry.name.startsWith(BackupImages.zipImagesPrefix)) continue;
+        final name = entry.name.substring(BackupImages.zipImagesPrefix.length);
+        if (name.isEmpty) continue;
+        files[name] = entry.content;
+      }
+    } finally {
+      await input.close();
+    }
+    if (dataText == null) {
+      throw const FormatException('压缩包里没有 data.json');
+    }
+    final map = _decode(dataText);
+    final mapping = await BackupImages.restoreEntries(files);
+    return _merge(map, mapping);
+  }
+
+  static Map<String, dynamic> _decode(String text) {
     final decoded = jsonDecode(text);
     if (decoded is! Map) {
       throw const FormatException('不是有效的看番日记备份文件');
@@ -49,10 +130,14 @@ class BackupService {
         map['plans'] is! List) {
       throw const FormatException('文件里没有 anime / diaries / widgets 字段');
     }
+    return map;
+  }
 
-    // 先还原图片并改写路径，再合并各 store。
-    final images = await BackupImages.restore(map);
-    await BackupImages.rewritePaths(map);
+  static Future<({int changed, int skipped, int images})> _merge(
+    Map<String, dynamic> map,
+    Map<String, String> mapping,
+  ) async {
+    await BackupImages.rewritePaths(map, mapping: mapping);
 
     final result = await LibraryStore.instance.mergeJson(map);
     final widgetChanged = await WidgetStore.instance.mergeBackupMap(
@@ -61,12 +146,13 @@ class BackupService {
           : const {},
     );
     KazumiLogger().i(
-      'Backup: 合并 ${result.changed} 条档案数据 + $widgetChanged 条小组件，还原 $images 张图片',
+      'Backup: 合并 ${result.changed} 条档案数据 + $widgetChanged 条小组件，'
+      '还原 ${mapping.length} 张图片',
     );
     return (
       changed: result.changed + widgetChanged,
       skipped: result.skipped,
-      images: images,
+      images: mapping.length,
     );
   }
 }

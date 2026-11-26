@@ -118,7 +118,7 @@ class _AwardListPageState extends State<AwardListPage> {
     if (name == null || !mounted) return;
     final project = await WidgetStore.instance.createAwardProject(name);
     if (!mounted) return;
-    await context.pushNamed('/tab/widgets/awards/${project.id}');
+    await context.pushNamed('/awards/${project.id}');
   }
 
   Future<void> _rename(AwardProject project) async {
@@ -227,7 +227,7 @@ class _AwardListPageState extends State<AwardListPage> {
                         onTap: _sorting
                             ? null
                             : () => context.pushNamed(
-                                '/tab/widgets/awards/${project.id}',
+                                '/awards/${project.id}',
                               ),
                         onAction: (action) {
                           switch (action) {

@@ -143,19 +143,15 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _location = path);
   }
 
+  /// 手机竖屏没有双栏：设置子页就是二级页面，用根级路由整页打开，
+  /// 盖住底栏并走统一的转场动画（见 `settingsPagesModule`）。
   Future<void> _pushCategory(String path) async {
     if (_categoryNavigation != null) return;
     final navigation = Object();
-    final previousLocation = _location;
     _categoryNavigation = navigation;
-    setState(() => _location = path);
-    await _outletKey.currentState!.push<void>(path);
-    // Ignore completions from history replaced by a rail selection.
+    await context.pushNamed(path.replaceFirst('/tab/settings', '/settings'));
     if (!mounted || _categoryNavigation != navigation) return;
-    setState(() {
-      _categoryNavigation = null;
-      _location = previousLocation;
-    });
+    setState(() => _categoryNavigation = null);
   }
 
   void _goBack() {

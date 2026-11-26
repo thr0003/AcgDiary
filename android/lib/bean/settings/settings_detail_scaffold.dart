@@ -26,6 +26,21 @@ class SettingsPaneScope extends InheritedWidget {
   }
 }
 
+/// 设置子页的跳转路径。
+///
+/// 双栏（电脑端 / 手机横屏）里子页是设置页右面板，走 `/tab/settings/...`
+/// 由设置页自己的 outlet 接管；整页模式（手机竖屏）里子页是二级页面，走
+/// `/settings/...` 的根级路由，整页覆盖导航壳。读取用非订阅方式，可以在
+/// 回调里安全调用。
+String settingsPanePath(BuildContext context, String subPath) {
+  final scope = context
+      .getElementForInheritedWidgetOfExactType<SettingsPaneScope>()
+      ?.widget as SettingsPaneScope?;
+  return (scope?.embedded ?? false)
+      ? '/tab/settings$subPath'
+      : '/settings$subPath';
+}
+
 class SettingsDetailScaffold extends StatelessWidget {
   const SettingsDetailScaffold({
     super.key,

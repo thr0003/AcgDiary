@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/settings/settings_detail_scaffold.dart';
@@ -15,6 +16,7 @@ import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
+import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart' as kf;
 
 /// 「数据与备份」：本地 JSON 导入导出 + WebDAV 全量同步。
@@ -84,7 +86,7 @@ class _DataBackupPageState extends State<DataBackupPage> {
     }
   }
 
-  Future<void> _export({required bool includeImageCache}) async {
+  Future<void> _export() async {
     final store = LibraryStore.instance;
     final animeCount = store.allAnime.length;
     final diaryCount = store.allDiaries.length;
@@ -96,16 +98,11 @@ class _DataBackupPageState extends State<DataBackupPage> {
       return;
     }
     final date = DateTime.now().toIso8601String().substring(0, 10);
-    final fileName = includeImageCache
-        ? 'acgdiary-$date-with-images.json'
-        : 'acgdiary-$date.json';
-    final label = includeImageCache ? '连图片缓存导出' : '导出';
-    await _run(label, () async {
-      final bytes = utf8.encode(
-        await BackupService.exportJson(includeImageCache: includeImageCache),
-      );
+    final fileName = 'acgdiary-$date.json';
+    await _run('导出', () async {
+      final bytes = utf8.encode(await BackupService.exportJson());
       final path = await FilePicker.platform.saveFile(
-        dialogTitle: includeImageCache ? '导出看番日记数据（含图片缓存）' : '导出看番日记数据',
+        dialogTitle: '导出数据',
         fileName: fileName,
         type: FileType.custom,
         allowedExtensions: const ['json'],
@@ -114,9 +111,68 @@ class _DataBackupPageState extends State<DataBackupPage> {
       );
       if (path == null) return;
       if (!mounted) return;
-      _message('已导出 $animeCount 部番剧、$diaryCount 篇日记、'
-          '$widgetCount 项小组件'
-          '${includeImageCache ? '（含图片缓存）' : ''}');
+      _message('已导出 $animeCount 部番剧、$diaryCount 篇日记、$widgetCount 项小组件');
+    });
+  }
+
+  /// 数据 + 图片打成 zip。
+  ///
+  /// 图片先写到临时文件（`ZipFileEncoder` 边写边落盘，不会把几百 MB 塞进
+  /// 内存），桌面端再把文件复制到用户选的位置；安卓的保存接口必须给字节，
+  /// 所以那里才读进内存。
+  Future<void> _exportZip() async {
+    final store = LibraryStore.instance;
+    final animeCount = store.allAnime.length;
+    final diaryCount = store.allDiaries.length;
+    final widgetCount = WidgetStore.instance.allTierLists.length +
+        WidgetStore.instance.allAwardProjects.length +
+        WidgetStore.instance.allReminders.length;
+    if (animeCount == 0 && diaryCount == 0 && widgetCount == 0) {
+      _message('还没有可以导出的数据');
+      return;
+    }
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    final fileName = 'acgdiary-$date.zip';
+    await _run('导出数据并打包图片', () async {
+      final tempDir = await getTemporaryDirectory();
+      final temp = File('${tempDir.path}${Platform.pathSeparator}acgdiary-export-$date.zip');
+      final exported = await BackupService.exportZip(targetPath: temp.path);
+      try {
+        if (isDesktop()) {
+          final path = await FilePicker.platform.saveFile(
+            dialogTitle: '导出数据并打包图片',
+            fileName: fileName,
+            type: FileType.custom,
+            allowedExtensions: const ['zip'],
+            lockParentWindow: true,
+          );
+          if (path == null) return;
+          await exported.file.copy(path);
+        } else {
+          final size = await exported.file.length();
+          // 安卓的保存接口必须把整个包读进内存，太大容易把进程撑爆。
+          if (size > 512 * 1024 * 1024) {
+            if (mounted) _message('压缩包超过 512 MB，手机上无法保存，请改用电脑导出');
+            return;
+          }
+          final bytes = await exported.file.readAsBytes();
+          await FilePicker.platform.saveFile(
+            dialogTitle: '导出数据并打包图片',
+            fileName: fileName,
+            type: FileType.custom,
+            allowedExtensions: const ['zip'],
+            bytes: bytes,
+          );
+        }
+        if (!mounted) return;
+        _message('已导出 $animeCount 部番剧、$diaryCount 篇日记、'
+            '$widgetCount 项小组件，含 ${exported.images} 张图片');
+      } finally {
+        // 临时包不管成功失败都清掉，别在系统临时目录里留几百 MB。
+        try {
+          if (await temp.exists()) await temp.delete();
+        } catch (_) {}
+      }
     });
   }
 
@@ -188,40 +244,44 @@ class _DataBackupPageState extends State<DataBackupPage> {
     });
   }
 
-  Future<void> _import() async {
+  /// 导入备份：`.json` 只有数据，`.zip` 是数据 + 图片。
+  Future<void> _import({required bool packed}) async {
     await _run('导入', () async {
       final picked = await FilePicker.platform.pickFiles(
-        dialogTitle: '选择备份文件',
+        dialogTitle: packed ? '选择打包图片的备份（zip）' : '选择备份文件（json）',
         type: FileType.custom,
-        allowedExtensions: const ['json'],
-        withData: true,
+        allowedExtensions: packed ? const ['zip'] : const ['json'],
+        // zip 可能几百 MB，只取路径，流式解码；json 体积小，直接读字节兜底。
+        withData: !packed,
         lockParentWindow: true,
       );
       if (picked == null || picked.files.isEmpty) return;
       final file = picked.files.single;
-      String? text;
+      final path = file.path;
       final bytes = file.bytes;
-      if (bytes != null) {
-        text = utf8.decode(bytes, allowMalformed: true);
-      } else if (file.path != null) {
-        text = await File(file.path!).readAsString();
-      }
-      if (text == null) {
-        if (mounted) _message('读取文件失败');
-        return;
-      }
+      final ({int changed, int skipped, int images}) result;
       try {
-        final result = await BackupService.importJsonText(text);
-        if (!mounted) return;
-        if (result.changed == 0) {
-          _message('没有需要更新的记录，本地数据已是最新');
+        if (path != null) {
+          result = await BackupService.importFile(path);
+        } else if (bytes != null) {
+          result = await BackupService.importJsonText(
+            utf8.decode(bytes, allowMalformed: true),
+          );
         } else {
-          _message('已合并 ${result.changed} 条记录'
-              '${result.skipped > 0 ? '，跳过 ${result.skipped} 条较旧记录' : ''}'
-              '${result.images > 0 ? '，还原 ${result.images} 张图片' : ''}');
+          if (mounted) _message('读取文件失败');
+          return;
         }
       } on FormatException catch (error) {
         if (mounted) _message(error.message);
+        return;
+      }
+      if (!mounted) return;
+      if (result.changed == 0) {
+        _message('没有需要更新的记录，本地数据已是最新');
+      } else {
+        _message('已合并 ${result.changed} 条记录'
+            '${result.skipped > 0 ? '，跳过 ${result.skipped} 条较旧记录' : ''}'
+            '${result.images > 0 ? '，还原 ${result.images} 张图片' : ''}');
       }
     });
   }
@@ -278,28 +338,40 @@ class _DataBackupPageState extends State<DataBackupPage> {
           ),
           SettingsSection(
             title: const Text('本地备份'),
+            bottomInfo: const Text(
+              '「导出数据」只有文本，几 MB，日常备份和同步用它；'
+              '「导出数据并打包图片」额外带上本地保存的封面与配图（zip），换机不用重新下载。',
+            ),
             tiles: [
               SettingsTile(
                 leading: Icons.upload_file_rounded,
-                title: const Text('导出全部数据'),
+                title: const Text('导出数据'),
                 description: const Text(
-                  '档案/日记/计划表/小组件打包；只带自己加的图，网络封面导入后重新抓取',
+                  '档案 / 日记 / 计划表 / 小组件，不含图片；导入后封面按地址重新抓取',
                 ),
-                onPressed: _busy ? null : (context) => _export(includeImageCache: false),
+                onPressed: _busy ? null : (context) => _export(),
               ),
               SettingsTile(
-                leading: Icons.photo_library_rounded,
-                title: const Text('连图片缓存导出'),
+                leading: Icons.folder_zip_rounded,
+                title: const Text('导出数据并打包图片'),
                 description: const Text(
-                  '在上面基础上，把已缓存的网络封面也一起打进包（文件更大）',
+                  '上面的数据 + 本地图片，zip 格式；图片多的库文件会比较大',
                 ),
-                onPressed: _busy ? null : (context) => _export(includeImageCache: true),
+                onPressed: _busy ? null : (context) => _exportZip(),
               ),
               SettingsTile(
                 leading: Icons.download_rounded,
-                title: const Text('从文件导入'),
-                description: const Text('与本地数据合并，后修改的记录胜出'),
-                onPressed: _busy ? null : (context) => _import(),
+                title: const Text('导入数据'),
+                description: const Text('读取 json 备份，与本地数据合并，后修改的记录胜出'),
+                onPressed: _busy ? null : (context) => _import(packed: false),
+              ),
+              SettingsTile(
+                leading: Icons.unarchive_rounded,
+                title: const Text('导入数据与打包图片'),
+                description: const Text(
+                  '读取 zip 备份，数据与图片一起还原；缺图的条目之后按地址补回来',
+                ),
+                onPressed: _busy ? null : (context) => _import(packed: true),
               ),
             ],
           ),

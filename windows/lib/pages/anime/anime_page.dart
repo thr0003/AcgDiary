@@ -15,6 +15,7 @@ import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 class AnimePage extends StatefulWidget {
   const AnimePage({super.key});
@@ -416,9 +417,15 @@ class _StatusTabChip extends StatelessWidget {
       animationDuration: const Duration(milliseconds: 200),
       child: InkWell(
         onTap: onTap,
-        splashColor: foreground.withValues(alpha: 0.06),
-        highlightColor: foreground.withValues(alpha: 0.04),
-        hoverColor: foreground.withValues(alpha: 0.04),
+        splashColor: foreground.withValues(
+          alpha: ClickFeedback.splashOnTintedAlpha,
+        ),
+        highlightColor: foreground.withValues(
+          alpha: ClickFeedback.highlightOnTintedAlpha,
+        ),
+        hoverColor: foreground.withValues(
+          alpha: ClickFeedback.hoverOnTintedAlpha,
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Text(
@@ -464,9 +471,15 @@ class _ToolPill extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(radius),
-        splashColor: foreground.withValues(alpha: 0.10),
-        highlightColor: foreground.withValues(alpha: 0.06),
-        hoverColor: foreground.withValues(alpha: 0.06),
+        splashColor: foreground.withValues(
+          alpha: ClickFeedback.splashAlpha,
+        ),
+        highlightColor: foreground.withValues(
+          alpha: ClickFeedback.highlightAlpha,
+        ),
+        hoverColor: foreground.withValues(
+          alpha: ClickFeedback.hoverAlpha,
+        ),
         // 高度锁 38（与状态 tab 一致），宽度按内容；整块都是热区。
         child: SizedBox(
           height: height,

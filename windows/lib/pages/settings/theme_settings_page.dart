@@ -272,7 +272,9 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
                 SettingsTile(
                   leading: Icons.sixty_fps_rounded,
                   onPressed: (_) async {
-                    context.pushNamed('/tab/settings/theme/display');
+                    context.pushNamed(
+                      settingsPanePath(context, '/theme/display'),
+                    );
                   },
                   title: Text('屏幕帧率'),
                 ),

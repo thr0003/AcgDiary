@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/card/network_img_layer.dart';
+import 'package:acg_diary/services/library/library_cover_cache.dart';
 
 /// 番剧封面。
 ///
@@ -62,6 +64,10 @@ class EntryCover extends StatelessWidget {
         },
       );
     }
+
+    // 「数据库图片本地保存」打开时，首次显示顺手把这张图存一份到私有目录并
+    // 写回档案（详见 [LibraryCoverCache]）。开关关着时这里是空转。
+    unawaited(LibraryCoverCache.solidify(trimmed));
 
     return LayoutBuilder(
       builder: (context, constraints) {

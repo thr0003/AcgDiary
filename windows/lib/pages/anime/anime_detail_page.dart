@@ -21,6 +21,7 @@ import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/status_date_fill.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 class AnimeDetailArgs {
   const AnimeDetailArgs({required this.key});
@@ -1243,9 +1244,15 @@ class _StatusPill extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         // 默认水波太抢眼，压到 barely-visible 的一层。
-        splashColor: foreground.withValues(alpha: 0.06),
-        highlightColor: foreground.withValues(alpha: 0.04),
-        hoverColor: foreground.withValues(alpha: 0.04),
+        splashColor: foreground.withValues(
+          alpha: ClickFeedback.splashOnTintedAlpha,
+        ),
+        highlightColor: foreground.withValues(
+          alpha: ClickFeedback.highlightOnTintedAlpha,
+        ),
+        hoverColor: foreground.withValues(
+          alpha: ClickFeedback.hoverOnTintedAlpha,
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
           child: Row(
@@ -1924,10 +1931,7 @@ class _DiaryRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      onTap: () => context.pushNamed(
-        '/diaryEditor/',
-        arguments: DiaryEditorArgs(diary: diary),
-      ),
+      onTap: () => context.pushNamed('/diaryDetail/${diary.id}'),
     );
   }
 }
