@@ -5,31 +5,33 @@ import 'package:path/path.dart' as p;
 
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_paths.dart';
+import 'package:acg_diary/services/storage/cover_paths.dart';
 
-/// 备份里的图片打包：默认只带「用户自己加的图」，网络封面缓存另算。
+/// 备份里的图片打包 / 还原。
 ///
-/// 用户自己加的图两类：
-/// - 日记正文配图（`diary_images/`）；
-/// - 小组件里本地选的图（TierItem.kind == local，文件名 local_ 前缀）。
+/// 打包格式有两条通道：
+/// - **zip**（`导出数据并打包图片`）：`data.json` + `images/<文件名>`，图片按原始
+///   字节存，不膨胀，可以边写边落盘；
+/// - **旧 JSON**（`images: 文件名 → base64`）：只用于读老备份，不再产出。
 ///
-/// 网络封面缓存（`tier_* / award_* / cover_*`）默认不带：导入后打开相应页面
-/// 会按 imageUrl/coverUrl 重新抓。只有「连图片缓存导出」才一并打进包。
-///
-/// 打包格式：JSON 里的 `images` 字段是 `文件名 → base64`，导入时按文件名还原到
-/// 应用私有目录（diary_images / widget_covers），数据里的路径保持文件名不变即可。
+/// 能不能打包只看文件名前缀：`diary_` / `local_` 是用户自己加的图，永远带；
+/// `tier_` / `award_` / `cover_` 是私有目录里的副本，打包图片时一并带。
 class BackupImages {
   BackupImages._();
 
   static const String imagesKey = 'images';
 
+  static const String zipDataEntry = 'data.json';
+  static const String zipImagesPrefix = 'images/';
+
   /// 判断一个路径是不是需要打包的本地图片。
-  /// [includeCache] 为 true 时，网络封面缓存也一并打。
+  /// [includeCache] 为 true 时，私有目录里的封面副本也一并打。
   static bool isPackable(String path, {required bool includeCache}) {
     if (path.trim().isEmpty) return false;
     final name = p.basename(path).toLowerCase();
     // 用户自己加的图：always 打包。
     if (name.startsWith('diary_') || name.startsWith('local_')) return true;
-    // 网络封面缓存：只在「连图片缓存导出」时打包。
+    // 私有目录里的副本：打包图片时一并带。
     if (includeCache &&
         (name.startsWith('tier_') ||
             name.startsWith('award_') ||
@@ -100,6 +102,32 @@ class BackupImages {
     return found.toList();
   }
 
+  /// zip 导出用：把数据里提到的图片逐个解析成本机真实文件。
+  ///
+  /// 数据里的番剧封面只存文件名，要经过 [CoverPaths] 才找得到；日记配图和
+  /// 小组件封面存的仍是绝对路径，直接读即可。找不到的跳过，不阻塞导出。
+  static Future<List<({File file, String name})>> collectFiles(
+    Map<String, dynamic> data,
+  ) async {
+    final result = <({File file, String name})>[];
+    final seen = <String>{};
+    for (final raw in collectPaths(data, includeCache: true)) {
+      final name = p.basename(raw);
+      if (name.isEmpty || !seen.add(name)) continue;
+      File? file;
+      final direct = File(raw);
+      if (await direct.exists()) {
+        file = direct;
+      } else {
+        final resolved = CoverPaths.resolve(raw);
+        if (resolved != null) file = File(resolved);
+      }
+      if (file == null) continue;
+      result.add((file: file, name: name));
+    }
+    return result;
+  }
+
   static List<Map<String, dynamic>> _asMaps(Object? raw) => raw is List
       ? raw
           .whereType<Map>()
@@ -107,107 +135,105 @@ class BackupImages {
           .toList()
       : const [];
 
-  /// 把图片打包成 `文件名 → base64`。只有真实存在的本地文件才打进去。
-  static Future<Map<String, String>> pack(
-    Map<String, dynamic> data, {
-    required bool includeCache,
-  }) async {
-    final result = <String, String>{};
-    for (final path in collectPaths(data, includeCache: includeCache)) {
+  /// 旧 JSON 备份的图片还原：`文件名 → base64`。
+  static Future<Map<String, String>> restore(Map<String, dynamic> data) async {
+    final raw = data[imagesKey];
+    if (raw is! Map) return const <String, String>{};
+    final files = <String, List<int>>{};
+    for (final entry in raw.entries) {
       try {
-        final file = File(path);
-        if (!await file.exists()) continue;
-        final bytes = await file.readAsBytes();
-        result[p.basename(path)] = base64Encode(bytes);
+        files['${entry.key}'] = base64Decode('${entry.value}');
       } catch (e) {
-        KazumiLogger().w('BackupImages: 打包图片失败 $path', error: e);
+        KazumiLogger().w('BackupImages: 解码图片失败 ${entry.key}', error: e);
       }
     }
-    return result;
+    return restoreEntries(files);
   }
 
-  /// 导入：把 base64 图片还原到对应的私有目录，返回还原张数。
+  /// 把 `文件名 → 字节` 落到私有目录，返回 `文件名 → 本机绝对路径`。
   ///
-  /// 按文件名前缀决定落点：diary_ → diary_images/，其余 → widget_covers/。
-  /// 数据里图片路径只取文件名，页面显示时按文件名去私有目录读，
-  /// 见 [_resolveLocalPath]——所以这里必须把文件放到固定目录。
-  static Future<int> restore(Map<String, dynamic> data) async {
-    final raw = data[imagesKey];
-    if (raw is! Map) return 0;
+  /// 落点按前缀决定：`diary_` → `diary_images/`，其余 → `widget_covers/`。
+  static Future<Map<String, String>> restoreEntries(
+    Map<String, List<int>> files,
+  ) async {
+    if (files.isEmpty) return const <String, String>{};
     final support = await AppPaths.supportPath();
-    final diaryDir = Directory('$support${Platform.pathSeparator}diary_images');
-    final widgetDir = Directory('$support${Platform.pathSeparator}widget_covers');
+    final sep = Platform.pathSeparator;
+    final diaryDir = Directory('$support${sep}diary_images');
+    final widgetDir = Directory('$support${sep}widget_covers');
     await diaryDir.create(recursive: true);
     await widgetDir.create(recursive: true);
 
-    var restored = 0;
-    for (final entry in raw.entries) {
-      final name = '${entry.key}';
+    final mapping = <String, String>{};
+    for (final entry in files.entries) {
+      final name = entry.key;
       if (name.isEmpty || name.contains('/') || name.contains('\\')) continue;
       try {
-        final bytes = base64Decode('${entry.value}');
-        final target = name.startsWith('diary_')
-            ? '${diaryDir.path}${Platform.pathSeparator}$name'
-            : '${widgetDir.path}${Platform.pathSeparator}$name';
-        await File(target).writeAsBytes(bytes, flush: true);
-        restored++;
+        final folder = name.startsWith('diary_') ? diaryDir : widgetDir;
+        final target = '${folder.path}$sep$name';
+        await File(target).writeAsBytes(entry.value, flush: true);
+        mapping[name] = target;
       } catch (e) {
         KazumiLogger().w('BackupImages: 还原图片失败 $name', error: e);
       }
     }
-    return restored;
+    await CoverPaths.reload();
+    return mapping;
   }
 
-  /// 导入后把数据里被打包图片的绝对路径改写成新机器上的真实路径。
+  /// 导入后把数据里的图片路径改成本机可用的形式。
   ///
-  /// 只对 [images] 里出现过的文件名动手，避免误改无关路径。返回重写条数。
-  static Future<int> rewritePaths(Map<String, dynamic> data) async {
-    final raw = data[imagesKey];
-    if (raw is! Map || raw.isEmpty) return 0;
-    final support = await AppPaths.supportPath();
-    final mapping = <String, String>{};
-    for (final key in raw.keys) {
-      final name = '$key';
-      final folder = name.startsWith('diary_') ? 'diary_images' : 'widget_covers';
-      final target =
-          '$support${Platform.pathSeparator}$folder${Platform.pathSeparator}$name';
-      if (await File(target).exists()) mapping[name] = target;
-    }
-    if (mapping.isEmpty) return 0;
-
+  /// - 番剧封面：统一写**文件名**；对应文件没进包（或本来就找不到）就置空，
+  ///   让 `coverSource` 退回网络地址，而不是指向一个不存在的路径；
+  /// - 日记 / 小组件：写本机绝对路径。
+  ///
+  /// 返回改写条数。
+  static Future<int> rewritePaths(
+    Map<String, dynamic> data, {
+    Map<String, String>? mapping,
+  }) async {
+    final available = <String, String>{...?mapping};
     var count = 0;
 
-    String fix(String path) {
-      final name = p.basename(path);
-      final replacement = mapping[name];
-      if (replacement == null) return path;
-      if (path == replacement) return path;
+    /// 日记 / 小组件：优先用刚还原的映射，其次按文件名在私有目录里找。
+    String fixFile(String stored) {
+      final name = p.basename(stored);
+      final target = available[name] ?? CoverPaths.resolve(stored);
+      if (target == null) return stored;
+      if (stored == target) return stored;
       count++;
-      return replacement;
+      return target;
     }
 
-    void fixAnimeList(Object? rawList) {
-      if (rawList is! List) return;
-      for (final item in rawList) {
-        if (item is Map && item['coverLocalPath'] != null) {
-          item['coverLocalPath'] = fix('${item['coverLocalPath']}');
+    /// 番剧封面：只留文件名。
+    String fixCover(String stored) {
+      if (stored.trim().isEmpty) return '';
+      final name = p.basename(stored);
+      final target = available[name] ?? CoverPaths.resolve(stored);
+      count++;
+      return target == null ? '' : name;
+    }
+
+    final animeRaw = data['anime'];
+    if (animeRaw is List) {
+      for (final item in animeRaw) {
+        if (item is! Map) continue;
+        if (item['coverLocalPath'] != null) {
+          item['coverLocalPath'] = fixCover('${item['coverLocalPath']}');
         }
       }
     }
 
-    void fixDiaryList(Object? rawList) {
-      if (rawList is! List) return;
-      for (final item in rawList) {
+    final diaryRaw = data['diaries'];
+    if (diaryRaw is List) {
+      for (final item in diaryRaw) {
         if (item is! Map) continue;
         final images = item['images'];
         if (images is List) {
-          item['images'] = [for (final image in images) fix('$image')];
+          item['images'] = [for (final image in images) fixFile('$image')];
         }
       }
     }
-
-    fixAnimeList(data['anime']);
-    fixDiaryList(data['diaries']);
 
     final widgets = data['widgets'];
     if (widgets is Map) {
@@ -218,13 +244,13 @@ class BackupImages {
           for (final group in _asMaps(project['tiers'])) {
             for (final item in _asMaps(group['items'])) {
               if (item.containsKey('imagePath')) {
-                item['imagePath'] = fix('${item['imagePath']}');
+                item['imagePath'] = fixFile('${item['imagePath']}');
               }
             }
           }
           for (final item in _asMaps(project['pool'])) {
             if (item.containsKey('imagePath')) {
-              item['imagePath'] = fix('${item['imagePath']}');
+              item['imagePath'] = fixFile('${item['imagePath']}');
             }
           }
         }
@@ -235,7 +261,7 @@ class BackupImages {
           if (project is! Map) continue;
           for (final item in _asMaps(project['awards'])) {
             if (item.containsKey('coverPath')) {
-              item['coverPath'] = fix('${item['coverPath']}');
+              item['coverPath'] = fixFile('${item['coverPath']}');
             }
           }
         }
@@ -244,19 +270,12 @@ class BackupImages {
     return count;
   }
 
-  /// 页面显示时的本地路径兜底：数据里存的是绝对路径，换机器后失效，
-  /// 这里按文件名在两个私有目录里找。
+  /// 页面显示时的本地路径兜底：数据里可能存的是旧版本的绝对路径，
+  /// 换机器后失效，这里按文件名在两个私有目录里找。
   static Future<String> resolveLocalPath(String storedPath) async {
     if (storedPath.trim().isEmpty) return '';
     final file = File(storedPath);
     if (await file.exists()) return storedPath;
-    final name = p.basename(storedPath);
-    final support = await AppPaths.supportPath();
-    for (final folder in ['widget_covers', 'diary_images']) {
-      final candidate =
-          '$support${Platform.pathSeparator}$folder${Platform.pathSeparator}$name';
-      if (await File(candidate).exists()) return candidate;
-    }
-    return '';
+    return CoverPaths.resolve(storedPath) ?? '';
   }
 }

@@ -453,6 +453,13 @@ class WidgetStore extends ChangeNotifier {
         );
         if (incoming.id.isEmpty) continue;
         final local = _tiers[incoming.id];
+        // 时间戳和内容都没变就不算变更（导入自己的备份应当「无事发生」）。
+        if (local != null &&
+            incoming.updatedAt == local.updatedAt &&
+            local.toBackupJson().toString() ==
+                incoming.toBackupJson().toString()) {
+          continue;
+        }
         if (local == null || incoming.updatedAt >= local.updatedAt) {
           _tiers[incoming.id] = incoming;
           try {
@@ -474,6 +481,12 @@ class WidgetStore extends ChangeNotifier {
         );
         if (incoming.id.isEmpty) continue;
         final local = _awards[incoming.id];
+        if (local != null &&
+            incoming.updatedAt == local.updatedAt &&
+            local.toBackupJson().toString() ==
+                incoming.toBackupJson().toString()) {
+          continue;
+        }
         if (local == null || incoming.updatedAt >= local.updatedAt) {
           _awards[incoming.id] = incoming;
           try {
@@ -493,6 +506,11 @@ class WidgetStore extends ChangeNotifier {
         final incoming = ReminderItem.fromJson(Map<String, dynamic>.from(item));
         if (incoming.id.isEmpty) continue;
         final local = _reminders[incoming.id];
+        if (local != null &&
+            incoming.updatedAt == local.updatedAt &&
+            local.toJson().toString() == incoming.toJson().toString()) {
+          continue;
+        }
         if (local == null || incoming.updatedAt >= local.updatedAt) {
           _reminders[incoming.id] = incoming;
           try {

@@ -11,6 +11,7 @@ import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
+import 'package:acg_diary/services/storage/cover_paths.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/status_date_fill.dart';
@@ -70,6 +71,7 @@ class LibraryStore extends ChangeNotifier {
         ..clear()
         ..addAll({for (final e in _diaryBox!.values) e.id: e});
       _initialized = true;
+      _coverIndexDirty = true;
       await _migrateLegacyReviews();
       await _migrateLegacyDiaryAnimeKeys();
       await _migrateLegacyApproxDates();
@@ -296,6 +298,7 @@ class LibraryStore extends ChangeNotifier {
       statusUpdatedAt: statusUpdatedAt,
     );
     _anime[saved.key] = saved;
+    _coverIndexDirty = true;
     try {
       await _animeBox?.put(saved.key, saved);
     } catch (e) {
@@ -312,6 +315,69 @@ class LibraryStore extends ChangeNotifier {
     } catch (e) {
       KazumiLogger().e('Library: 刷新番剧盒子失败', error: e);
     }
+  }
+
+  // ------------------------------------------------------- 封面本地副本
+
+  final Map<String, List<String>> _coverIndex = <String, List<String>>{};
+  bool _coverIndexDirty = true;
+
+  /// 某个封面地址属于库里的哪些档案。
+  ///
+  /// 懒建索引：只在封面首次显示时查一次，之后是 O(1)。搜索页里那些没入库的
+  /// 封面会返回空列表，交给调用方跳过。
+  List<String> animeKeysForCover(String coverUrl) {
+    final trimmed = coverUrl.trim();
+    if (trimmed.isEmpty) return const <String>[];
+    if (_coverIndexDirty) {
+      _coverIndex.clear();
+      for (final entry in _anime.values) {
+        final url = entry.coverUrl.trim();
+        if (url.isEmpty) continue;
+        (_coverIndex[url] ??= <String>[]).add(entry.key);
+      }
+      _coverIndexDirty = false;
+    }
+    return _coverIndex[trimmed] ?? const <String>[];
+  }
+
+  /// 这部档案是否已经有可用的本地封面副本。
+  bool hasLocalCover(String key) =>
+      CoverPaths.resolve(_anime[key]?.coverLocalPath ?? '') != null;
+
+  /// 只写封面副本的文件名，**不动任何时间戳**。
+  ///
+  /// 显示路径里调用（封面刚下载完），所以也不 `notifyListeners`：当前帧用的
+  /// 还是网络图，下次重建自然走本地文件；发通知会让整页每张封面重建一遍。
+  Future<void> setAnimeCoverLocalPath(String key, String fileName) async {
+    final entry = _anime[key];
+    if (entry == null) return;
+    if (entry.coverLocalPath.trim() == fileName) return;
+    final updated = entry.copyWith(coverLocalPath: fileName);
+    _anime[key] = updated;
+    try {
+      await _animeBox?.put(key, updated);
+    } catch (e) {
+      KazumiLogger().e('Library: 写回封面副本失败', error: e);
+    }
+  }
+
+  /// 清掉所有档案的封面副本引用（关闭开关后清除缓存时调用）。
+  Future<int> clearAnimeCoverLocalPaths() async {
+    var count = 0;
+    for (final entry in _anime.values.toList()) {
+      if (entry.coverLocalPath.trim().isEmpty) continue;
+      final updated = entry.copyWith(coverLocalPath: '');
+      _anime[entry.key] = updated;
+      try {
+        await _animeBox?.put(entry.key, updated);
+      } catch (e) {
+        KazumiLogger().e('Library: 清除封面副本引用失败', error: e);
+      }
+      count++;
+    }
+    if (count > 0) notifyListeners();
+    return count;
   }
 
   /// 只改状态：同时刷新 statusUpdatedAt。
@@ -385,6 +451,7 @@ class LibraryStore extends ChangeNotifier {
   Future<void> deleteAnime(String key) async {
     if (!_anime.containsKey(key)) return;
     _anime.remove(key);
+    _coverIndexDirty = true;
     try {
       await _animeBox?.delete(key);
     } catch (e) {
@@ -681,6 +748,7 @@ class LibraryStore extends ChangeNotifier {
           skipped++;
         }
       }
+      _coverIndexDirty = true;
     }
 
     final diaryRaw = data['diaries'];
@@ -690,6 +758,13 @@ class LibraryStore extends ChangeNotifier {
         final incoming = DiaryEntry.fromJson(Map<String, dynamic>.from(item));
         if (incoming.id.isEmpty) continue;
         final local = _diaries[incoming.id];
+        if (local != null && incoming.updatedAt == local.updatedAt) {
+          // 时间戳一样就比较内容：导入自己的备份不该被算成「变更」。
+          if (local.toJson().toString() == incoming.toJson().toString()) {
+            skipped++;
+            continue;
+          }
+        }
         if (local == null || incoming.updatedAt >= local.updatedAt) {
           _diaries[incoming.id] = incoming;
           if (persist) await _diaryBox?.put(incoming.id, incoming);
@@ -707,6 +782,12 @@ class LibraryStore extends ChangeNotifier {
         final incoming = AnimePlan.fromJson(Map<String, dynamic>.from(item));
         if (incoming.id.isEmpty) continue;
         final local = _plans[incoming.id];
+        if (local != null && incoming.updatedAt == local.updatedAt) {
+          if (local.toJson().toString() == incoming.toJson().toString()) {
+            skipped++;
+            continue;
+          }
+        }
         if (local == null || incoming.updatedAt >= local.updatedAt) {
           _plans[incoming.id] = incoming;
           if (persist) await _planBox?.put(incoming.id, incoming);

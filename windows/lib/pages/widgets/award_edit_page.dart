@@ -239,7 +239,7 @@ class _AwardEditPageState extends State<AwardEditPage> {
   void _openPoster() {
     final project = _project;
     if (project == null) return;
-    context.pushNamed('/tab/widgets/awards/${project.id}/poster');
+    context.pushNamed('/awards/${project.id}/poster');
   }
 
   @override

@@ -19,6 +19,7 @@ import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/theme.dart';
 
 class DiaryPage extends StatefulWidget {
   const DiaryPage({super.key});
@@ -277,6 +278,13 @@ class _DiaryPageState extends State<DiaryPage> {
     setState(() {});
   }
 
+  /// 点卡片先进查看页（只读），要改再在查看页点「编辑」。
+  Future<void> _openDetail(DiaryEntry diary) async {
+    await context.pushNamed('/diaryDetail/${diary.id}');
+    if (!mounted) return;
+    setState(() {});
+  }
+
   int get _earliestYear {
     var year = _visibleMonth.value.year;
     for (final diary in LibraryStore.instance.allDiaries) {
@@ -491,6 +499,7 @@ class _DiaryPageState extends State<DiaryPage> {
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: '新建日记',
+        shape: const CircleBorder(),
         onPressed: () => _openEditor(),
         child: const Icon(Icons.add),
       ),
@@ -588,9 +597,9 @@ class _DiaryPageState extends State<DiaryPage> {
                           ),
                           diary: diary,
                           animeTitle: _animeTitle(diary),
-                          // 卡片不画焦点边框：进编辑页再返回会残留一圈 primary
+                          // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
                           // 描边，看起来像选中框（focus 只用于日历选中）。
-                          onTap: () => _openEditor(diary: diary),
+                          onTap: () => _openDetail(diary),
                         );
                       },
                     ),
@@ -1393,11 +1402,11 @@ class _DiaryCardState extends State<_DiaryCard> {
     // 混成一片，卡片看不出那层淡色圆角底。用 onSurface 的 7% 叠在 surface 上，
     // 深浅主题、任何取色方案下都稳定有淡淡一层。
     final cardColor = Color.alphaBlend(
-      colors.onSurface.withValues(alpha: 0.07),
+      colors.onSurface.withValues(alpha: ClickFeedback.cardBaseAlpha),
       colors.surface,
     );
     final pressedColor = Color.alphaBlend(
-      colors.onSurface.withValues(alpha: 0.13),
+      colors.onSurface.withValues(alpha: ClickFeedback.cardPressedAlpha),
       cardColor,
     );
     return Padding(
@@ -1406,17 +1415,21 @@ class _DiaryCardState extends State<_DiaryCard> {
         color: _pressed ? pressedColor : cardColor,
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
-        animationDuration: const Duration(milliseconds: 160),
+        animationDuration: ClickFeedback.cardDuration,
         child: InkWell(
           onTap: widget.onTap,
           onHighlightChanged: _setPressed,
-          // 两端写死同一套：颜色取自 onSurface，不跟 ThemeData 的默认值走
-          // （桌面与安卓的主题装配不同，默认水波深浅会对不上）。
+          // 颜色与时长全部取自 `ClickFeedback`，不跟 ThemeData 默认走
+          // （安卓默认水波工厂是 InkSparkle，是触点炸星火而不是扩散圆环）。
           borderRadius: BorderRadius.circular(16),
-          splashColor: colors.onSurface.withValues(alpha: 0.10),
+          splashColor: colors.onSurface.withValues(
+            alpha: ClickFeedback.splashAlpha,
+          ),
           // 按住时的底色交给上面的 Material 变色，避免两层叠加。
           highlightColor: Colors.transparent,
-          hoverColor: colors.onSurface.withValues(alpha: 0.05),
+          hoverColor: colors.onSurface.withValues(
+            alpha: ClickFeedback.hoverAlpha,
+          ),
           focusColor: Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),

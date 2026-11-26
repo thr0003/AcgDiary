@@ -1,6 +1,7 @@
 import 'package:hive_ce/hive.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
+import 'package:acg_diary/services/storage/cover_paths.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 
@@ -204,11 +205,17 @@ class AnimeEntry {
     return '未命名';
   }
 
-  /// 封面来源：本地副本优先（本地建档 / 手动换图），否则用网络地址。
+  /// 封面来源：本地副本优先，否则用网络地址。
   ///
-  /// 本地图片由 [EntryCover] 直接读文件，网络地址仍走带代理的图片组件。
-  String get coverSource =>
-      coverLocalPath.trim().isNotEmpty ? coverLocalPath.trim() : coverUrl.trim();
+  /// `coverLocalPath` 存的是**文件名**（`cover_bgm-123.jpg`），不是绝对路径：
+  /// 绝对路径带机器信息，同步 / 换机后必然失效。这里交给 [CoverPaths] 解析成
+  /// 本机的绝对路径，解析不到（文件没带过来、被清了缓存）就直接退回网络地址，
+  /// 不会再出现「路径失效 → 一片灰块」。
+  String get coverSource {
+    final local = CoverPaths.resolve(coverLocalPath);
+    if (local != null) return local;
+    return coverUrl.trim();
+  }
 
   String get subtitle {
     final parts = <String>[];
@@ -477,6 +484,8 @@ class AnimeEntry {
     'titleCn': titleCn,
     'titleOriginal': titleOriginal,
     'coverUrl': coverUrl,
+    // 只存文件名，不存绝对路径：绝对路径跨机器无效，还会让同步互相比对不上。
+    'coverLocalPath': coverLocalPath,
     'airDate': airDate,
     'airWeekday': airWeekday,
     'score': score,
@@ -555,6 +564,8 @@ class AnimeEntry {
       titleCn: pick('titleCn', ''),
       titleOriginal: pick('titleOriginal', ''),
       coverUrl: pick('coverUrl', ''),
+      // 旧备份里可能是绝对路径；[CoverPaths] 按 basename 解析，两种都能用。
+      coverLocalPath: pick('coverLocalPath', ''),
       airDate: pick('airDate', ''),
       airWeekday: pick('airWeekday', 0),
       score: (json['score'] is num) ? (json['score'] as num).toDouble() : 0,

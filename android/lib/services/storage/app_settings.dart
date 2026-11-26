@@ -35,6 +35,16 @@ class AppSettings {
     group: SettingGroup.webdav,
   );
 
+  /// 数据库封面是否在首次显示后复制一份到私有目录（默认关）。
+  ///
+  /// 关 = 只用临时缓存（可被「清除图片缓存」随时清掉）；
+  /// 开 = 滚到的封面顺手存本地，之后离线也看得到，导出也能带上。
+  static const libraryImageLocalSave = SettingKey<bool>(
+    'kf_library_image_local_save',
+    false,
+    group: SettingGroup.misc,
+  );
+
   /// 番剧页排序方式（[AnimeSort.name]）。
   static const animeSort = SettingKey<String>(
     'kf_anime_sort',

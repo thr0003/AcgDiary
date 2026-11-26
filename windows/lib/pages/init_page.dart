@@ -10,6 +10,7 @@ import 'package:acg_diary/services/library/legacy_collect_import.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
 import 'package:acg_diary/services/platform/windows_shortcut.dart';
+import 'package:acg_diary/services/storage/cover_paths.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/services/widgets/reminder_scheduler.dart';
@@ -38,6 +39,8 @@ class _InitPageState extends State<InitPage> {
     await LibraryStore.instance.init();
     // 小组件库（从夯到拉 / 最佳盘点 / 定时提醒）与自己一套 box。
     await WidgetStore.instance.init();
+    // 私有图片目录的文件名索引：显示封面时要把文件名解析成本机路径。
+    await CoverPaths.ensureLoaded();
     // 提醒调度要跟着应用一直跑，缩到托盘也不能停。
     ReminderScheduler.instance.start();
     // 第一次启动时，把 Kazumi 时期的追番收藏搬进「番剧」。

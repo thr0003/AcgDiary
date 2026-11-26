@@ -110,7 +110,7 @@ class _PlanPageState extends State<PlanPage> {
     if (name == null || !mounted) return;
     final plan = await LibraryStore.instance.createPlan(name);
     if (!mounted) return;
-    await context.pushNamed('/tab/plan/${plan.id}');
+    await context.pushNamed('/planDetail/${plan.id}');
   }
 
   Future<void> _rename(AnimePlan plan) async {
@@ -218,7 +218,7 @@ class _PlanPageState extends State<PlanPage> {
                         sorting: _sorting,
                         onTap: _sorting
                             ? null
-                            : () => context.pushNamed('/tab/plan/${plan.id}'),
+                            : () => context.pushNamed('/planDetail/${plan.id}'),
                         onAction: (action) {
                           switch (action) {
                             case _PlanMenuAction.rename:

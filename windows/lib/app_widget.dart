@@ -156,6 +156,9 @@ class _AppWidgetState extends State<AppWidget>
       progressIndicatorTheme: progressIndicatorTheme2024,
       sliderTheme: sliderTheme2024,
       pageTransitionsTheme: pageTransitionsTheme2024,
+      // 水波工厂显式写死：不写的话桌面 / 安卓各按平台默认，安卓会是
+      // InkSparkle（触点星火），两端手感对不上。见 `ClickFeedback`。
+      splashFactory: ClickFeedback.splashFactory,
     );
   }
 

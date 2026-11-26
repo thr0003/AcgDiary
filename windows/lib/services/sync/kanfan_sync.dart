@@ -129,7 +129,7 @@ class KanfanSync {
       }
 
       if (pushAfterPull) {
-        await _upload(client, await BackupService.exportJson(includeImageCache: false));
+        await _upload(client, await BackupService.exportJson());
       }
       await GStorage.putSetting(
         AppSettings.webdavLastSyncAt,

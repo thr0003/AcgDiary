@@ -5,19 +5,21 @@ import 'package:acg_diary/bean/widget/image_preview.dart';
 import 'package:acg_diary/pages/add/add_module.dart';
 import 'package:acg_diary/pages/anime/anime_detail_module.dart';
 import 'package:acg_diary/pages/anime/anime_module.dart';
+import 'package:acg_diary/pages/diary/diary_detail_module.dart';
 import 'package:acg_diary/pages/diary/diary_editor_module.dart';
 import 'package:acg_diary/pages/diary/diary_module.dart';
 import 'package:acg_diary/navigation.dart';
 import 'package:acg_diary/pages/index_page.dart';
 import 'package:acg_diary/pages/info/info_module.dart';
 import 'package:acg_diary/pages/init_page.dart';
+import 'package:acg_diary/pages/plan/plan_detail_module.dart';
 import 'package:acg_diary/pages/plan/plan_module.dart';
 import 'package:acg_diary/pages/route_error_page.dart';
 import 'package:acg_diary/pages/search/search_module.dart';
 import 'package:acg_diary/pages/settings/settings_module.dart';
 import 'package:acg_diary/pages/timeline/timeline_controller.dart';
-import 'package:acg_diary/pages/timeline/timeline_module.dart';
 import 'package:acg_diary/pages/widgets/widgets_module.dart';
+import 'package:acg_diary/pages/widgets/widgets_pages_module.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 
 final _tabTransition = CustomTransition(
@@ -57,7 +59,6 @@ final tabModule = createModule(
             ..module(diaryModule)
             ..module(animeModule)
             ..module(planModule)
-            ..module(timelineModule)
             ..module(widgetsModule)
             // 设置也是 tab 之一：挂在壳内，侧栏 / 底栏不会消失。
             ..module(settingsModule);
@@ -88,6 +89,16 @@ final indexModule = createModule(
       ..module(addModule)
       ..module(animeDetailModule)
       ..module(diaryEditorModule)
+      ..module(diaryDetailModule)
+      // 二级及以上页面：根级路由，整页覆盖导航壳（底栏 / 侧栏不显示），带转场动画。
+      ..module(planDetailModule)
+      ..module(yearbookModule)
+      ..module(widgetTimelineModule)
+      ..module(remindersModule)
+      ..module(tierModule)
+      ..module(awardsModule)
+      // 手机竖屏的设置子页同样是二级页面，走根级路由整页打开。
+      ..module(settingsPagesModule)
       ..route(
         ImageViewer.routePath,
         child: (context, state) {
