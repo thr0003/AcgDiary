@@ -37,3 +37,7 @@ Thumbs.db
 
 # Flutter Windows 引擎缓存（构建时自动重新下载）
 **/windows/flutter/ephemeral/
+
+# 本机调试启动脚本（写死了 D:\project\AcgDiary 机器路径，不入库）
+/run-windows.bat
+/run-android.bat

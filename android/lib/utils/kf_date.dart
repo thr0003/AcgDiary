@@ -60,6 +60,11 @@ String monthTitle(DateTime date) => '${date.year}年${date.month}月';
 /// 「11月20日」
 String dayMonthLabel(DateTime date) => '${date.month}月${date.day}日';
 
+/// 「2026年11月20日」——带年份的完整日期，日记卡片右上角用。
+/// 跨年翻旧日记时只显示月日会分不清年份，所以这里单独给一个带年的。
+String fullDateLabel(DateTime date) =>
+    '${date.year}年${date.month}月${date.day}日';
+
 /// 「今天」「昨天」「3 天前」这类相对描述，超过 7 天返回月日。
 String relativeDayLabel(DateTime date) {
   final now = DateTime.now();

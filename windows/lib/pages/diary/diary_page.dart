@@ -1439,7 +1439,7 @@ class _DiaryCardState extends State<_DiaryCard> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      dayMonthLabel(widget.diary.dateTime),
+                      fullDateLabel(widget.diary.dateTime),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
