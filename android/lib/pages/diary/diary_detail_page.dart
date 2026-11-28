@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
@@ -9,6 +7,7 @@ import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
+import 'package:acg_diary/pages/diary/diary_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 
@@ -158,11 +157,7 @@ class _DiaryDetailPageState extends State<DiaryDetailPage> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.event_outlined,
-                      size: 14,
-                      color: colors.primary,
-                    ),
+                    Icon(Icons.event_outlined, size: 14, color: colors.primary),
                     const SizedBox(width: 6),
                     Text(
                       '${fullDateLabel(diary.dateTime)} '
@@ -243,7 +238,10 @@ class _DiaryDetailPageState extends State<DiaryDetailPage> {
                   ),
                 if (diary.images.isNotEmpty) ...[
                   const SizedBox(height: 18),
-                  _imageGrid(context, diary.images),
+                  DiaryImageGrid(
+                    paths: diary.images,
+                    title: diary.displayTitle,
+                  ),
                 ],
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 24),
@@ -269,112 +267,11 @@ class _DiaryDetailPageState extends State<DiaryDetailPage> {
       ?LibraryStore.instance.animeByKey(key),
   ];
 
-  /// 底注：有开写时间就写「写于 …（用了 N 分钟）」，老数据退回「最后修改」。
+  /// 底注：只写「完成于 …」，用的是第一次点「保存并完成」时定下的写完时间
+  /// （之后再编辑也不覆盖）。早期日记没有写完时间，这一整行不显示。
   String _metaLine(DiaryEntry diary) {
-    final started = diary.startedAtTime;
-    if (started != null) {
-      final buffer = StringBuffer('写于 ${formatDateTimeMinute(started)}');
-      final finished = diary.finishedAtTime;
-      if (finished != null) {
-        final minutes = finished.difference(started).inMinutes;
-        if (minutes > 0) buffer.write(' · 用了 $minutes 分钟');
-      }
-      return buffer.toString();
-    }
-    if (diary.updatedAt > 0) {
-      final updated = DateTime.fromMillisecondsSinceEpoch(diary.updatedAt);
-      return '最后修改 ${formatDateTimeMinute(updated)}';
-    }
-    return '';
-  }
-
-  Widget _imageGrid(BuildContext context, List<String> images) {
-    if (images.length == 1) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          height: 240,
-          width: double.infinity,
-          child: _image(context, images.first),
-        ),
-      );
-    }
-    return GridView.builder(
-      shrinkWrap: true,
-      padding: EdgeInsets.zero,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-      ),
-      itemCount: images.length,
-      itemBuilder: (context, index) => ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => _preview(context, images[index]),
-            child: _image(context, images[index]),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _image(BuildContext context, String path) {
-    final colors = Theme.of(context).colorScheme;
-    return Image.file(
-      File(path),
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) => ColoredBox(
-        color: colors.surfaceContainerHighest,
-        child: Icon(Icons.broken_image_outlined, color: colors.onSurfaceVariant),
-      ),
-    );
-  }
-
-  void _preview(BuildContext context, String path) {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black87,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.black,
-        insetPadding: const EdgeInsets.all(20),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: double.infinity,
-          height: MediaQuery.sizeOf(context).height * 0.7,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 4,
-                child: Image.file(
-                  File(path),
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => const Center(
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white54,
-                      size: 40,
-                    ),
-                  ),
-                ),
-              ),
-              Align(
-                alignment: Alignment.topRight,
-                child: IconButton(
-                  tooltip: '关闭',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    final finished = diary.finishedAtTime;
+    if (finished == null) return '';
+    return '完成于 ${formatDateTimeMinute(finished)}';
   }
 }

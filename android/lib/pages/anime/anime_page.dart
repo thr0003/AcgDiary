@@ -9,12 +9,11 @@ import 'package:acg_diary/modules/entry/anime_sort.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
-import 'package:acg_diary/pages/anime/anime_pick_dialog.dart';
-import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
+import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/theme.dart';
 
@@ -38,7 +37,6 @@ class _AnimePageState extends State<AnimePage> {
   bool _tagFilterAll = false;
   bool _searchOpen = false;
   bool _syncing = false;
-  bool _adding = false;
 
   static AnimeSort _readSort() {
     final name = GStorage.getSetting(AppSettings.animeSort);
@@ -93,12 +91,6 @@ class _AnimePageState extends State<AnimePage> {
     await GStorage.putSetting(AppSettings.animeView, view.name);
   }
 
-  Future<void> _changeStatusOf(AnimeEntry entry, AnimeStatus status) async {
-    await LibraryStore.instance.setAnimeStatus(entry.key, status);
-    if (!mounted) return;
-    KazumiDialog.showToast(message: '已改为「${status.label}」');
-  }
-
   Future<void> _openDetail(AnimeEntry entry) async {
     await context.pushNamed(
       '/animeDetail/',
@@ -107,62 +99,18 @@ class _AnimePageState extends State<AnimePage> {
     if (mounted) setState(() {});
   }
 
-  /// 右下角加号：选一条番剧（或一张本地图片）就直接进它的详情页。
+  /// 右下角加号：与侧栏「搜索番剧」完全一致，直接进完整搜索页。
   ///
-  /// 库里没有的番自动建档并设为「想看」；库里已有就直接进那一条。
-  Future<void> _addAnime() async {
-    if (_adding) return;
-    _adding = true;
-    try {
-      final pick = await showAnimePickDialog(
-        context,
-        title: '添加番剧',
-        isAdded: (id) => LibraryStore.instance.animeByBangumiId(id) != null,
-      );
-      if (pick == null || !mounted) return;
+  /// 不再弹「搜索番剧 / 本地图片」选番窗（本地图片建档入口已按需求去掉）；
+  /// 在搜索结果里点条目进 Bangumi 详情页，用「添加」选状态后才写入数据库。
+  void _addAnime() {
+    context.pushNamed('/search/');
+  }
 
-      final localPath = pick.localImagePath;
-      if (localPath != null) {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final saved = await LibraryStore.instance.saveAnime(
-          AnimeEntry(
-            key: 'local-$now',
-            bangumiId: 0,
-            titleCn: '',
-            titleOriginal: '',
-            coverLocalPath: localPath,
-            status: AnimeStatus.wantToWatch,
-            source: 'local',
-            createdAt: now,
-            updatedAt: now,
-            statusUpdatedAt: now,
-          ),
-        );
-        if (!mounted) return;
-        await _openDetail(saved);
-        return;
-      }
-
-      final item = pick.anime;
-      if (item == null) return;
-      var entry = LibraryStore.instance.animeByBangumiId(item.id);
-      if (entry == null) {
-        var detail = item;
-        final fetched = await BangumiApi.getBangumiInfoByID(item.id);
-        if (fetched != null) detail = fetched;
-        entry = await LibraryStore.instance.saveAnime(
-          AnimeEntry.fromBangumi(
-            detail,
-            status: AnimeStatus.wantToWatch,
-            source: 'search',
-          ),
-        );
-      }
-      if (!mounted) return;
-      await _openDetail(entry);
-    } finally {
-      _adding = false;
-    }
+  Future<void> _changeStatusOf(AnimeEntry entry, AnimeStatus status) async {
+    await LibraryStore.instance.setAnimeStatus(entry.key, status);
+    if (!mounted) return;
+    KazumiDialog.showToast(message: '已改为「${status.label}」');
   }
 
   Future<void> _sync() async {
@@ -712,7 +660,7 @@ class _ViewPill extends StatelessWidget {
     return _ToolMenu<AnimeView>(
       icon: switch (value) {
         AnimeView.grid => Icons.grid_view_rounded,
-        AnimeView.list => Icons.view_list_rounded,
+        AnimeView.list => Icons.view_module_rounded,
         AnimeView.detail => Icons.table_rows_rounded,
       },
       name: '视图',
@@ -917,6 +865,10 @@ class _CoverWall extends StatelessWidget {
   }
 }
 
+/// 卡片视图：左侧封面 + 右侧标题（最多三行）。
+///
+/// 卡片固定 2:1（宽:高），高度由列宽算，窗口变宽只会加列、不会把卡片拉变形。
+/// 手机竖屏固定两列；电脑与手机横屏按可用宽度算列数（最小卡宽 200、缝 10）。
 class _AnimeList extends StatelessWidget {
   const _AnimeList({
     required this.entries,
@@ -928,18 +880,34 @@ class _AnimeList extends StatelessWidget {
   final ValueChanged<AnimeEntry> onTap;
   final void Function(AnimeEntry entry, AnimeStatus status) onStatusChanged;
 
+  static const double _gap = 10;
+  static const double _minCardWidth = 200;
+  static const double _pagePadding = 16;
+
   @override
   Widget build(BuildContext context) {
+    final isPhonePortrait =
+        !isDesktop() &&
+        MediaQuery.orientationOf(context) == Orientation.portrait;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = (constraints.maxWidth / 340).floor().clamp(1, 4);
+        final avail = constraints.maxWidth - _pagePadding * 2;
+        final columns = isPhonePortrait
+            ? 2
+            : ((avail + _gap) / (_minCardWidth + _gap)).floor().clamp(2, 12);
+        final cardWidth = (avail - _gap * (columns - 1)) / columns;
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          padding: const EdgeInsets.fromLTRB(
+            _pagePadding,
+            8,
+            _pagePadding,
+            96,
+          ),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            mainAxisExtent: 88,
+            mainAxisSpacing: _gap,
+            crossAxisSpacing: _gap,
+            mainAxisExtent: cardWidth / 2,
           ),
           itemCount: entries.length,
           itemBuilder: (context, index) => _AnimeListTile(
@@ -964,6 +932,13 @@ class _AnimeListTile extends StatelessWidget {
   final VoidCallback onTap;
   final void Function(AnimeEntry entry, AnimeStatus status) onStatusChanged;
 
+  static const double _titleFontSize = 12;
+  static const double _titleHeight = 1.3;
+  static const double _titleLineBox = _titleFontSize * _titleHeight;
+
+  /// 右下角状态胶囊占掉的高度（含它与标题之间的 2dp 间距）。
+  static const double _statusChipBand = 17;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -974,57 +949,79 @@ class _AnimeListTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: SizedBox(width: 44, height: 68, child: _cover(entry)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      entry.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                      ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // 上下各留 8，封面高度正好等于内容区高度；左右与图文间距同样都是 8。
+            final coverHeight = (constraints.maxHeight - 16).clamp(
+              0.0,
+              double.infinity,
+            );
+            // 窗口再窄也不让三行字撑破卡片：扣掉右下角状态胶囊后能放几行就放几行。
+            final titleLines = ((coverHeight - _statusChipBand) / _titleLineBox)
+                .floor()
+                .clamp(1, 3);
+            return Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                // 撑满高度，右侧那一列才能把状态胶囊压到卡片底部。
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(
+                      width: coverHeight * 2 / 3,
+                      child: _cover(entry),
                     ),
-                    const SizedBox(height: 4),
-                    // 年份和状态挤到一行，给 88 的高度腾地方。
-                    Row(
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          entry.airYear > 0 ? '${entry.airYear} 年' : '—',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                        Expanded(
+                          // 标题顶部对齐：所有卡片的第一行都贴在同一个高度上，
+                          // 不随行数上下浮动。
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: Text(
+                              entry.displayTitle,
+                              maxLines: titleLines,
+                              overflow: TextOverflow.ellipsis,
+                              // 每行行高锁死：中英混排时字形不同会让行高跳动。
+                              strutStyle: const StrutStyle(
+                                fontSize: _titleFontSize,
+                                height: _titleHeight,
+                                forceStrutHeight: true,
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: _titleFontSize,
+                                height: _titleHeight,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ),
-                        const Spacer(),
-                        _StatusMenuButton(
-                          entry: entry,
-                          onSelected: onStatusChanged,
+                        Align(
+                          alignment: Alignment.bottomRight,
+                          child: _StatusMenuButton(
+                            entry: entry,
+                            onSelected: onStatusChanged,
+                          ),
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
+/// 卡片右下角的状态胶囊：点开直接改状态，改完会触发日期自动填充。
 class _StatusMenuButton extends StatelessWidget {
   const _StatusMenuButton({required this.entry, required this.onSelected});
 
@@ -1034,6 +1031,7 @@ class _StatusMenuButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final foreground = _onStatusColor(context, entry.status);
     return PopupMenuButton<AnimeStatus>(
       tooltip: '修改状态',
       position: PopupMenuPosition.under,
@@ -1045,10 +1043,10 @@ class _StatusMenuButton extends StatelessWidget {
           PopupMenuItem(value: status, child: Text(status.label)),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.fromLTRB(8, 1, 3, 1),
         decoration: BoxDecoration(
           color: _statusColor(context, entry.status),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1057,20 +1055,18 @@ class _StatusMenuButton extends StatelessWidget {
               entry.status.label,
               style: theme.textTheme.labelSmall?.copyWith(
                 fontSize: 10.5,
-                color: _onStatusColor(context, entry.status),
+                height: 1.2,
+                color: foreground,
               ),
             ),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 14,
-              color: _onStatusColor(context, entry.status),
-            ),
+            Icon(Icons.arrow_drop_down, size: 14, color: foreground),
           ],
         ),
       ),
     );
   }
 }
+
 
 /// 空值只显示一个破折号。破折号只有一个字宽，贴着列左边缘会显得比上方的
 /// 列标题偏左，所以按列标题的字数补一点左距，让它落在标题文字的中心下方：

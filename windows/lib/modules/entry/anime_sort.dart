@@ -22,7 +22,7 @@ enum AnimeSort {
 /// 番剧页视图。
 enum AnimeView {
   grid('封面墙'),
-  list('列表'),
+  list('卡片'),
   detail('详细信息');
 
   const AnimeView(this.label);

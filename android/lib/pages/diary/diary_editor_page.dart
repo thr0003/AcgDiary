@@ -11,6 +11,7 @@ import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
+import 'package:acg_diary/pages/diary/diary_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_paths.dart';
 import 'package:acg_diary/utils/kf_date.dart';
@@ -37,7 +38,7 @@ class DiaryEditorPage extends StatefulWidget {
 }
 
 class _DiaryEditorPageState extends State<DiaryEditorPage> {
-  static const int _maxImages = 9;
+  static const int _maxImages = 15;
 
   late final TextEditingController _title = TextEditingController(
     text: widget.args.diary?.title ?? '',
@@ -53,6 +54,7 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
   late int _finishedAt;
   DiaryEntry? _existing;
   bool _saving = false;
+  bool _confirmingLeave = false;
 
   @override
   void initState() {
@@ -150,6 +152,12 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
     _insertText('"$text"-《${result.entry.displayTitle}》$date简评');
   }
 
+  /// 全屏保存图片时的文件名前缀：有标题用标题，没有用日期。
+  String get _viewerTitle {
+    final title = _title.text.trim();
+    return title.isEmpty ? formatYmd(_date) : title;
+  }
+
   Future<void> _addImages() async {
     final remaining = _maxImages - _images.length;
     if (remaining <= 0) {
@@ -196,6 +204,32 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
     } catch (_) {}
   }
 
+  /// 返回上一级前先确认：改了一半直接退出去就白写了。
+  Future<void> _confirmLeave() async {
+    if (_confirmingLeave) return;
+    _confirmingLeave = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('放弃这次的修改？'),
+        content: const Text('做出的修改将不会保存。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('放弃修改'),
+          ),
+        ],
+      ),
+    );
+    _confirmingLeave = false;
+    if (discard != true || !mounted) return;
+    context.pop();
+  }
+
   Future<bool> _save({bool finish = false}) async {
     if (_saving) return false;
     final title = _title.text.trim();
@@ -207,15 +241,19 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
     setState(() => _saving = true);
     try {
       final now = DateTime.now();
-      final finishedAt = finish
-          ? DateTime(
-              now.year,
-              now.month,
-              now.day,
-              now.hour,
-              now.minute,
-            ).millisecondsSinceEpoch
-          : _finishedAt;
+      // 写完时间只写一次：第一次点「保存并完成」时定下来，之后编辑不再覆盖；
+      // 开写时间同理，只在新建时记过一次。
+      final finishedAt = _finishedAt != 0
+          ? _finishedAt
+          : (finish
+                ? DateTime(
+                    now.year,
+                    now.month,
+                    now.day,
+                    now.hour,
+                    now.minute,
+                  ).millisecondsSinceEpoch
+                : 0);
       final diary =
           (_existing ??
                   DiaryEntry(
@@ -281,177 +319,196 @@ class _DiaryEditorPageState extends State<DiaryEditorPage> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Scaffold(
-      appBar: SysAppBar(
-        title: Text(_existing == null ? '写日记' : '编辑日记'),
-        actions: [
-          // 保存和下面那个「完成」重复，只留「完成」；删除随之成为最右一个操作。
-          if (_existing != null)
-            IconButton(
-              tooltip: '删除',
-              onPressed: _delete,
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _section(
-                    theme,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _title,
-                          textInputAction: TextInputAction.next,
-                          style: theme.textTheme.titleMedium,
-                          decoration: const InputDecoration(
-                            labelText: '标题',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _FieldPill(
-                                value: formatYmd(_date),
-                                icon: Icons.event_outlined,
-                                onTap: _pickDate,
-                              ),
+    return PopScope(
+      // 返回上一级（应用栏箭头 / 系统返回）一律先确认；保存和删除成功走的是
+      // Navigator.pop，直接出栈，不会被这里拦。
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: Scaffold(
+        appBar: SysAppBar(
+          leading: IconButton(
+            tooltip: '返回',
+            onPressed: _confirmLeave,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: Text(_existing == null ? '写日记' : '编辑日记'),
+          actions: [
+            // 保存和下面那个「完成」重复，只留「完成」；删除随之成为最右一个操作。
+            if (_existing != null)
+              IconButton(
+                tooltip: '删除',
+                onPressed: _delete,
+                icon: const Icon(Icons.delete_outline),
+              ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _section(
+                      theme,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _title,
+                            textInputAction: TextInputAction.next,
+                            style: theme.textTheme.titleMedium,
+                            decoration: const InputDecoration(
+                              labelText: '标题',
+                              border: OutlineInputBorder(),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _AnimeMultiField(
-                                count: _animeKeys.length,
-                                onTap: _pickAnimes,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _FieldPill(
+                                  value: formatYmd(_date),
+                                  icon: Icons.event_outlined,
+                                  onTap: _pickDate,
+                                ),
                               ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _AnimeMultiField(
+                                  count: _animeKeys.length,
+                                  onTap: _pickAnimes,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_animeKeys.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final entry in _linkedAnimes)
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 220,
+                                    ),
+                                    child: InputChip(
+                                      label: Text(
+                                        entry.displayTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      onDeleted: () => setState(() {
+                                        _animeKeys = List<String>.of(_animeKeys)
+                                          ..remove(entry.key);
+                                      }),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
-                        ),
-                        if (_animeKeys.isNotEmpty) ...[
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _section(
+                      theme,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text('正文', style: theme.textTheme.titleSmall),
+                              const Spacer(),
+                              ActionChip(
+                                label: const Text(
+                                  '+ 导入简评',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _linkedAnimes.isEmpty
+                                    ? null
+                                    : _importReview,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _content,
+                            minLines: 12,
+                            maxLines: null,
+                            keyboardType: TextInputType.multiline,
+                            decoration: const InputDecoration(
+                              hintText: '今天看了什么、想了什么…',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _section(
+                      theme,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text('图片', style: theme.textTheme.titleSmall),
+                              const Spacer(),
+                              Text(
+                                '与正文分开保存 · ${_images.length}/$_maxImages',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final entry in _linkedAnimes)
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 220,
+                              for (var i = 0; i < _images.length; i++)
+                                _ImageThumb(
+                                  path: _images[i],
+                                  onTap: () => DiaryImageViewer.open(
+                                    context,
+                                    paths: List<String>.of(_images),
+                                    initialIndex: i,
+                                    title: _viewerTitle,
                                   ),
-                                  child: InputChip(
-                                    label: Text(
-                                      entry.displayTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    onDeleted: () => setState(() {
-                                      _animeKeys = List<String>.of(_animeKeys)
-                                        ..remove(entry.key);
-                                    }),
-                                  ),
+                                  onRemove: () => _removeImage(_images[i]),
                                 ),
+                              if (_images.length < _maxImages)
+                                _AddImageTile(onTap: _addImages),
                             ],
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  _section(
-                    theme,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text('正文', style: theme.textTheme.titleSmall),
-                            const Spacer(),
-                            ActionChip(
-                              label: const Text(
-                                '+ 导入简评',
-                                style: TextStyle(fontSize: 11),
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: _linkedAnimes.isEmpty
-                                  ? null
-                                  : _importReview,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _content,
-                          minLines: 12,
-                          maxLines: null,
-                          keyboardType: TextInputType.multiline,
-                          decoration: const InputDecoration(
-                            hintText: '今天看了什么、想了什么…',
-                            border: OutlineInputBorder(),
+                    const SizedBox(height: 10),
+                    _section(
+                      theme,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: _saving ? null : () => _saveAndClose(),
+                            icon: const Icon(Icons.check, size: 18),
+                            label: const Text('完成'),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  _section(
-                    theme,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text('图片', style: theme.textTheme.titleSmall),
-                            const Spacer(),
-                            Text(
-                              '与正文分开保存 · ${_images.length}/$_maxImages',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final path in _images)
-                              _ImageThumb(
-                                path: path,
-                                onRemove: () => _removeImage(path),
-                              ),
-                            if (_images.length < _maxImages)
-                              _AddImageTile(onTap: _addImages),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _section(
-                    theme,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: _saving ? null : () => _saveAndClose(),
-                          icon: const Icon(Icons.check, size: 18),
-                          label: const Text('完成'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -943,9 +1000,14 @@ class _AnimeMultiField extends StatelessWidget {
 }
 
 class _ImageThumb extends StatelessWidget {
-  const _ImageThumb({required this.path, required this.onRemove});
+  const _ImageThumb({
+    required this.path,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   final String path;
+  final VoidCallback onTap;
   final VoidCallback onRemove;
 
   @override
@@ -955,18 +1017,24 @@ class _ImageThumb extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: Image.file(
-            File(path),
-            width: 96,
-            height: 96,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => Container(
-              width: 96,
-              height: 96,
-              color: colors.surfaceContainerHighest,
-              child: Icon(
-                Icons.broken_image_outlined,
-                color: colors.onSurfaceVariant,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              child: Image.file(
+                File(path),
+                width: 96,
+                height: 96,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  width: 96,
+                  height: 96,
+                  color: colors.surfaceContainerHighest,
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),

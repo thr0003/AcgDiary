@@ -553,12 +553,19 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 追加到计划末尾；已经在计划里则返回 false。
-  Future<bool> addAnimeToPlan(String planId, String entryKey) async {
+  /// 追加到计划末尾；[prepend] 为真时插到最前，供倒序视图让新条目仍显示在底部。
+  /// 已经在计划里则返回 false。
+  Future<bool> addAnimeToPlan(
+    String planId,
+    String entryKey, {
+    bool prepend = false,
+  }) async {
     final plan = _plans[planId];
     if (plan == null || plan.contains(entryKey)) return false;
     final updated = plan.copyWith(
-      entryKeys: [...plan.entryKeys, entryKey],
+      entryKeys: prepend
+          ? <String>[entryKey, ...plan.entryKeys]
+          : <String>[...plan.entryKeys, entryKey],
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     _plans[planId] = updated;

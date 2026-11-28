@@ -4,6 +4,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/card/bangumi_cover_tile.dart';
+import 'package:acg_diary/bean/card/bangumi_timeline_card.dart';
 import 'package:acg_diary/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:acg_diary/bean/dialog/material_bottom_sheet.dart';
 import 'package:acg_diary/bean/widget/bangumi_mirror_error_widget.dart';
@@ -31,6 +32,9 @@ class TimelinePage extends StatefulWidget {
 
 class _TimelinePageState extends State<TimelinePage> {
   TimelineController get _controller => widget.controller;
+
+  /// 默认还是原来的封面墙；卡片（带评分 / 放送信息）是会话 CT 加的另一种排布。
+  TimelineView _view = TimelineView.coverWall;
 
   @override
   void initState() {
@@ -132,7 +136,14 @@ class _TimelinePageState extends State<TimelinePage> {
       useRootNavigator: true,
       maxHeightFactor: .8,
       compactLandscapeMaxHeightFactor: 1,
-      builder: (_) => _TimelineOptionsSheet(controller: _controller),
+      builder: (_) => _TimelineOptionsSheet(
+        controller: _controller,
+        view: _view,
+        onViewChanged: (view) {
+          if (!mounted || view == _view) return;
+          setState(() => _view = view);
+        },
+      ),
     );
   }
 
@@ -276,6 +287,8 @@ class _TimelinePageState extends State<TimelinePage> {
                                   items: calendar[day],
                                   metrics: metrics,
                                   inset: inset,
+                                  view: _view,
+                                  watchingIds: watchingIds,
                                 ),
                             ],
                           ),
@@ -406,7 +419,17 @@ class _TimelinePageState extends State<TimelinePage> {
     required List<BangumiItem> items,
     required CoverWallMetrics metrics,
     required double inset,
+    required TimelineView view,
+    required Set<int> watchingIds,
   }) {
+    // 卡片列数沿用电脑端那条线：可用宽度按 340 切，最多三列。
+    final usableWidth =
+        metrics.cellWidth * metrics.columns +
+        CoverWallMetrics.crossSpacing * (metrics.columns - 1);
+    final cardColumns = ((usableWidth + 12) / (340 + 12)).floor().clamp(1, 3);
+    final cardHeight = BangumiTimelineCard.heightFor(
+      MediaQuery.textScalerOf(context),
+    );
     final rawCalendar = _controller.bangumiCalendar;
     final filteredOut = day < rawCalendar.length && rawCalendar[day].isNotEmpty;
     return _TimelineScrollView(
@@ -432,7 +455,7 @@ class _TimelinePageState extends State<TimelinePage> {
               ),
             ),
           )
-        else
+        else if (view == TimelineView.coverWall)
           // 与数据库封面墙一致：封面 + 两行标题，三列起步。
           SliverCoverWall(
             metrics: metrics,
@@ -446,6 +469,30 @@ class _TimelinePageState extends State<TimelinePage> {
                 onTap: () => context.pushNamed('/info/', arguments: item),
               );
             },
+          )
+        else
+          // 卡片：带封面的信息卡（评分 / 放送时间 / 在追标记），与电脑端同一个组件。
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cardColumns,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                mainAxisExtent: cardHeight,
+              ),
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final item = items[index];
+                return BangumiTimelineCard(
+                  key: ValueKey(item.id),
+                  bangumiItem: item,
+                  compact: false,
+                  showRating: true,
+                  isWatching: watchingIds.contains(item.id),
+                  onTap: () => context.pushNamed('/info/', arguments: item),
+                );
+              }, childCount: items.length),
+            ),
           ),
       ],
     );

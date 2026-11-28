@@ -33,13 +33,16 @@ class ExportService {
     final archiveRows = <List<Object?>>[];
     final reviewRows = <List<Object?>>[];
     for (final entry in anime) {
-      // 「记不清了？」的条目，两个日期列都写「约 2021 年 / 约 2021.4」这类文案，
-      // 不写内部用来排序的同年随机日期（否则表里会出现看起来真实的假日期）。
+      // 「记不清了？」的条目：写内部生成的补齐日期（缺的月 / 日补 1），
+      // 后面加「 ?」（半角问号，前面一个空格）表示不确定，格式与详情表一致（2021.1.1）。
+      // 只有「有模糊标记但日期为空」这种异常数据才退回「约 2021 年」文案。
+      final startDot = formatDotDate(entry.startDate);
+      final finishDot = formatDotDate(entry.finishDate);
       final startLabel = entry.hasStartApprox
-          ? entry.startApproxShortLabel
+          ? (startDot.isEmpty ? entry.startApproxShortLabel : '$startDot ?')
           : entry.startDate;
       final finishLabel = entry.hasFinishApprox
-          ? entry.finishApproxShortLabel
+          ? (finishDot.isEmpty ? entry.finishApproxShortLabel : '$finishDot ?')
           : entry.finishDate;
       archiveRows.add(<Object?>[
         entry.bangumiId > 0 ? entry.bangumiId : '',
