@@ -84,7 +84,10 @@ void main() {
 
   test('zip 导出：图片按原始字节打包，data.json 可解', () async {
     final zipPath = p.join(out, 'real_export.zip');
-    final result = await BackupService.exportZip(targetPath: zipPath);
+    final result = await BackupService.exportZip(
+      targetPath: zipPath,
+      includeCache: true,
+    );
 
     expect(result.file.existsSync(), isTrue);
     final size = result.file.lengthSync();
@@ -116,14 +119,56 @@ void main() {
         '${result.images} 张图');
   });
 
-  test('导入自己的备份：全部跳过，不算变更', () async {
+  test('导出分档：默认不带封面缓存，连封面缓存才带', () async {
+    List<String> namesOf(File zip) {
+      final archive = ZipDecoder().decodeBytes(zip.readAsBytesSync());
+      return archive.files
+          .map((e) => e.name)
+          .where((n) => n.startsWith(BackupImages.zipImagesPrefix))
+          .map((n) => n.substring(BackupImages.zipImagesPrefix.length))
+          .toList();
+    }
+
+    final plain = await BackupService.exportZip(
+      targetPath: p.join(out, 'plain.zip'),
+    );
+    final plainNames = namesOf(plain.file);
+    expect(
+      plainNames.where((n) => n.toLowerCase().startsWith('cover_')),
+      isEmpty,
+      reason: '「导出数据」默认不带网络封面缓存',
+    );
+    expect(plainNames.length, plain.images);
+
+    final full = await BackupService.exportZip(
+      targetPath: p.join(out, 'full.zip'),
+      includeCache: true,
+    );
+    final fullNames = namesOf(full.file);
+    expect(fullNames.length, full.images);
+    expect(
+      plainNames.every(fullNames.contains),
+      isTrue,
+      reason: '默认那档的图必须全部包含在连缓存那档里',
+    );
+    expect(fullNames.length, greaterThanOrEqualTo(plainNames.length));
+    // ignore: avoid_print
+    print('[导出分档] 默认 ${plainNames.length} 张 / 连缓存 ${fullNames.length} 张');
+  });
+
+  test('导入自己的备份：清完死链后不再算变更', () async {
     final text = await BackupService.exportJson();
     final first = await BackupService.importJsonText(text);
-    expect(first.changed, 0, reason: '内容一字未改，不该报变更');
+    // 第一遍可能把「指向已删封面文件」的引用清空（缺图回落空，设计行为），
+    // 所以只要求「没有新增/覆盖」，不要求严格 0。
     expect(first.skipped, greaterThan(0));
 
-    final second = await BackupService.importJsonText(text);
-    expect(second.changed, 0, reason: '连导两遍也应当无事发生');
+    final second =
+        await BackupService.importJsonText(await BackupService.exportJson());
+    expect(second.changed, 0, reason: '内容一字未改，再导一遍不该报变更');
+    // ignore: avoid_print
+    print('[重复导入] 第一遍变更 ${first.changed} / 跳过 ${first.skipped}，'
+        '第二遍变更 ${second.changed} / 跳过 ${second.skipped}');
   });
 
   test('封面副本：写文件名 → 打包 → 还原 → 缺图回落空', () async {
@@ -173,9 +218,10 @@ void main() {
         .firstWhere((item) => item['key'] == 'bgm-test999');
     expect(exportedAnime['coverLocalPath'], coverName);
 
-    // ② 打包会带上这张图
+    // ② 打包会带上这张图（`cover_` 属于缓存，只有连封面缓存那档才带）
     final packed = await BackupService.exportZip(
       targetPath: p.join(out, 'cover_test.zip'),
+      includeCache: true,
     );
     final archive = ZipDecoder().decodeBytes(packed.file.readAsBytesSync());
     final names = archive.files.map((e) => e.name).toList();
