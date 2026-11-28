@@ -86,41 +86,15 @@ class _DataBackupPageState extends State<DataBackupPage> {
     }
   }
 
-  Future<void> _export() async {
-    final store = LibraryStore.instance;
-    final animeCount = store.allAnime.length;
-    final diaryCount = store.allDiaries.length;
-    final widgetCount = WidgetStore.instance.allTierLists.length +
-        WidgetStore.instance.allAwardProjects.length +
-        WidgetStore.instance.allReminders.length;
-    if (animeCount == 0 && diaryCount == 0 && widgetCount == 0) {
-      _message('还没有可以导出的数据');
-      return;
-    }
-    final date = DateTime.now().toIso8601String().substring(0, 10);
-    final fileName = 'acgdiary-$date.json';
-    await _run('导出', () async {
-      final bytes = utf8.encode(await BackupService.exportJson());
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: '导出数据',
-        fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: const ['json'],
-        bytes: bytes,
-        lockParentWindow: true,
-      );
-      if (path == null) return;
-      if (!mounted) return;
-      _message('已导出 $animeCount 部番剧、$diaryCount 篇日记、$widgetCount 项小组件');
-    });
-  }
-
-  /// 数据 + 图片打成 zip。
+  /// 导出「数据 + 图片」zip。
+  ///
+  /// [includeCache] 为 true 时额外带上 `cover_*` 网络封面缓存（换机不用重下
+  /// 封面，包更大）；默认为 false，只带日记配图 / 小组件自选图这类用户自己的图。
   ///
   /// 图片先写到临时文件（`ZipFileEncoder` 边写边落盘，不会把几百 MB 塞进
   /// 内存），桌面端再把文件复制到用户选的位置；安卓的保存接口必须给字节，
   /// 所以那里才读进内存。
-  Future<void> _exportZip() async {
+  Future<void> _exportArchive({required bool includeCache}) async {
     final store = LibraryStore.instance;
     final animeCount = store.allAnime.length;
     final diaryCount = store.allDiaries.length;
@@ -133,14 +107,19 @@ class _DataBackupPageState extends State<DataBackupPage> {
     }
     final date = DateTime.now().toIso8601String().substring(0, 10);
     final fileName = 'acgdiary-$date.zip';
-    await _run('导出数据并打包图片', () async {
+    final label = includeCache ? '导出数据（连封面缓存）' : '导出数据';
+    await _run(label, () async {
       final tempDir = await getTemporaryDirectory();
-      final temp = File('${tempDir.path}${Platform.pathSeparator}acgdiary-export-$date.zip');
-      final exported = await BackupService.exportZip(targetPath: temp.path);
+      final temp = File(
+          '${tempDir.path}${Platform.pathSeparator}acgdiary-export-$date.zip');
+      final exported = await BackupService.exportZip(
+        targetPath: temp.path,
+        includeCache: includeCache,
+      );
       try {
         if (isDesktop()) {
           final path = await FilePicker.platform.saveFile(
-            dialogTitle: '导出数据并打包图片',
+            dialogTitle: label,
             fileName: fileName,
             type: FileType.custom,
             allowedExtensions: const ['zip'],
@@ -157,7 +136,7 @@ class _DataBackupPageState extends State<DataBackupPage> {
           }
           final bytes = await exported.file.readAsBytes();
           await FilePicker.platform.saveFile(
-            dialogTitle: '导出数据并打包图片',
+            dialogTitle: label,
             fileName: fileName,
             type: FileType.custom,
             allowedExtensions: const ['zip'],
@@ -244,15 +223,15 @@ class _DataBackupPageState extends State<DataBackupPage> {
     });
   }
 
-  /// 导入备份：`.json` 只有数据，`.zip` 是数据 + 图片。
-  Future<void> _import({required bool packed}) async {
+  /// 导入备份：`.zip`（数据 + 图片）和旧的 `.json`（只有数据 / base64 图）都认。
+  Future<void> _import() async {
     await _run('导入', () async {
       final picked = await FilePicker.platform.pickFiles(
-        dialogTitle: packed ? '选择打包图片的备份（zip）' : '选择备份文件（json）',
+        dialogTitle: '选择备份文件（zip / json）',
         type: FileType.custom,
-        allowedExtensions: packed ? const ['zip'] : const ['json'],
-        // zip 可能几百 MB，只取路径，流式解码；json 体积小，直接读字节兜底。
-        withData: !packed,
+        allowedExtensions: const ['zip', 'json'],
+        // zip 可能几百 MB，只取路径，流式解码；万一拿不到路径再退回字节。
+        withData: false,
         lockParentWindow: true,
       );
       if (picked == null || picked.files.isEmpty) return;
@@ -339,39 +318,35 @@ class _DataBackupPageState extends State<DataBackupPage> {
           SettingsSection(
             title: const Text('本地备份'),
             bottomInfo: const Text(
-              '「导出数据」只有文本，几 MB，日常备份和同步用它；'
-              '「导出数据并打包图片」额外带上本地保存的封面与配图（zip），换机不用重新下载。',
+              '「导出数据」是 zip：数据 + 你自己加的图（日记配图、小组件自选图）；'
+              '「连封面缓存」再多带已下载的番剧封面，换机不用重新抓。导入只有一个入口，zip 与旧 json 都认。',
             ),
             tiles: [
               SettingsTile(
-                leading: Icons.upload_file_rounded,
+                leading: Icons.archive_rounded,
                 title: const Text('导出数据'),
                 description: const Text(
-                  '档案 / 日记 / 计划表 / 小组件，不含图片；导入后封面按地址重新抓取',
+                  '档案 / 日记 / 计划表 / 小组件 + 日记配图与小组件自选图，zip 格式；不含网络封面缓存',
                 ),
-                onPressed: _busy ? null : (context) => _export(),
+                onPressed:
+                    _busy ? null : (context) => _exportArchive(includeCache: false),
               ),
               SettingsTile(
                 leading: Icons.folder_zip_rounded,
-                title: const Text('导出数据并打包图片'),
+                title: const Text('导出数据（连封面缓存）'),
                 description: const Text(
-                  '上面的数据 + 本地图片，zip 格式；图片多的库文件会比较大',
+                  '上面那份 + 已下载的番剧封面，zip 格式；图片多的库文件会比较大，换机不用重新下载封面',
                 ),
-                onPressed: _busy ? null : (context) => _exportZip(),
-              ),
-              SettingsTile(
-                leading: Icons.download_rounded,
-                title: const Text('导入数据'),
-                description: const Text('读取 json 备份，与本地数据合并，后修改的记录胜出'),
-                onPressed: _busy ? null : (context) => _import(packed: false),
+                onPressed:
+                    _busy ? null : (context) => _exportArchive(includeCache: true),
               ),
               SettingsTile(
                 leading: Icons.unarchive_rounded,
-                title: const Text('导入数据与打包图片'),
+                title: const Text('导入数据'),
                 description: const Text(
-                  '读取 zip 备份，数据与图片一起还原；缺图的条目之后按地址补回来',
+                  '读取 zip / json 备份，数据与图片一起还原；缺图的条目之后按地址补回来',
                 ),
-                onPressed: _busy ? null : (context) => _import(packed: true),
+                onPressed: _busy ? null : (context) => _import(),
               ),
             ],
           ),

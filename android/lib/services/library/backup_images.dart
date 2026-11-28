@@ -10,12 +10,15 @@ import 'package:acg_diary/services/storage/cover_paths.dart';
 /// 备份里的图片打包 / 还原。
 ///
 /// 打包格式有两条通道：
-/// - **zip**（`导出数据并打包图片`）：`data.json` + `images/<文件名>`，图片按原始
-///   字节存，不膨胀，可以边写边落盘；
+/// - **zip**（`导出数据` / `导出数据（连封面缓存）`）：`data.json` + `images/<文件名>`，
+///   图片按原始字节存，不膨胀，可以边写边落盘；
 /// - **旧 JSON**（`images: 文件名 → base64`）：只用于读老备份，不再产出。
 ///
-/// 能不能打包只看文件名前缀：`diary_` / `local_` 是用户自己加的图，永远带；
-/// `tier_` / `award_` / `cover_` 是私有目录里的副本，打包图片时一并带。
+/// 打不打图片看文件名前缀，跟「图片是不是用户自己的东西」对齐：
+/// - `diary_` / `local_`，以及遗留的 `tier_` / `award_`：**用户自己加的图**
+///   （日记配图、小组件里自选的图），默认导出必带；
+/// - `cover_`：从网络抓下来又存到本地的封面副本，属于可重下的缓存，
+///   只有「连封面缓存」那次导出、以及导入还原时才带上。
 class BackupImages {
   BackupImages._();
 
@@ -106,12 +109,15 @@ class BackupImages {
   ///
   /// 数据里的番剧封面只存文件名，要经过 [CoverPaths] 才找得到；日记配图和
   /// 小组件封面存的仍是绝对路径，直接读即可。找不到的跳过，不阻塞导出。
+  ///
+  /// [includeCache] 为 false 时只收用户自己加的图，不带 `cover_` 网络封面缓存。
   static Future<List<({File file, String name})>> collectFiles(
-    Map<String, dynamic> data,
-  ) async {
+    Map<String, dynamic> data, {
+    bool includeCache = true,
+  }) async {
     final result = <({File file, String name})>[];
     final seen = <String>{};
-    for (final raw in collectPaths(data, includeCache: true)) {
+    for (final raw in collectPaths(data, includeCache: includeCache)) {
       final name = p.basename(raw);
       if (name.isEmpty || !seen.add(name)) continue;
       File? file;
@@ -134,6 +140,22 @@ class BackupImages {
           .map((item) => Map<String, dynamic>.from(item))
           .toList()
       : const [];
+
+  /// 数据里引用的图片文件名（已按 basename 归一、去重）。
+  ///
+  /// WebDAV 图片同步用它算「这台机器有哪些图」——远端 / 本地比的都是文件名，
+  /// 不比较绝对路径。
+  static List<String> packableNames(
+    Map<String, dynamic> data, {
+    bool includeCache = false,
+  }) {
+    final names = <String>{};
+    for (final raw in collectPaths(data, includeCache: includeCache)) {
+      final name = p.basename(raw);
+      if (name.isNotEmpty) names.add(name);
+    }
+    return names.toList();
+  }
 
   /// 旧 JSON 备份的图片还原：`文件名 → base64`。
   static Future<Map<String, String>> restore(Map<String, dynamic> data) async {

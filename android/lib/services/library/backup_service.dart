@@ -8,14 +8,17 @@ import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 
-/// 全量备份编排：档案 / 日记 / 计划表 / 小组件（+ 可选图片）。
+/// 全量备份编排：档案 / 日记 / 计划表 / 小组件（+ 图片）。
 ///
 /// 本地导出导入和 WebDAV 同步共用这一套，保证两边字段一致。
 ///
-/// 三条出口：
-/// - [buildMap] / [exportJson]：只有数据，几 MB，同步和日常备份用；
+/// 几条出口：
+/// - [buildMap] / [exportJson]：只有数据，几 MB，WebDAV 同步的文本载体；
 /// - [exportZip]：数据 + 图片，zip 打包，图片按原始字节存，不膨胀；
-/// - [importFile]：`.zip` 和旧的 `.json` 都能读。
+///   [exportZip] 的 `includeCache` 决定是否连 `cover_` 网络封面缓存一起带；
+/// - [importFile]：`.zip` 和旧的 `.json` 都能读；
+/// - [parseMap] / [applyMap]：给同步用，先拆开看远端引用了哪些图，
+///   把图拉下来再合并数据。
 class BackupService {
   BackupService._();
 
@@ -26,20 +29,40 @@ class BackupService {
     return map;
   }
 
-  /// 导出 JSON 文本（只有数据）。
+  /// 导出 JSON 文本（只有数据）。WebDAV 同步的远端文件就是这个格式。
   static Future<String> exportJson() async =>
       const JsonEncoder.withIndent('  ').convert(buildMap());
+
+  /// 把备份文本解析成 map，格式不对直接抛 [FormatException]。
+  static Map<String, dynamic> parseMap(String text) => _decode(text);
+
+  /// 还原图片（可选）后把备份 map 合并进本地，返回 (变更, 跳过, 还原图片数)。
+  ///
+  /// 同步先自己把远端引用的图片拉下来拿到 `mapping`，再走这里合并，
+  /// 这样数据里的路径能指向刚下载的文件。
+  static Future<({int changed, int skipped, int images})> applyMap(
+    Map<String, dynamic> map, {
+    Map<String, String> mapping = const <String, String>{},
+  }) =>
+      _merge(map, mapping);
 
   /// 导出「数据 + 图片」到 zip。
   ///
   /// 结构：`data.json` + `images/<文件名>`。用 [ZipFileEncoder] 边写边落盘，
   /// 不会把几百 MB 全塞进内存；图片用 store（不压缩）—— jpg / png 再压也
   /// 省不了多少，反而慢。
+  ///
+  /// [includeCache] 为 true 时把 `cover_*` 网络封面缓存也打进去（换机不用
+  /// 重新下载封面）；默认 false，只带用户自己加的图。
   static Future<({File file, int images})> exportZip({
     required String targetPath,
+    bool includeCache = false,
   }) async {
     final map = buildMap();
-    final images = await BackupImages.collectFiles(map);
+    final images = await BackupImages.collectFiles(
+      map,
+      includeCache: includeCache,
+    );
     final encoder = ZipFileEncoder();
     try {
       // data.json 用默认压缩（文本能压掉八九成），图片走 store 不压。
