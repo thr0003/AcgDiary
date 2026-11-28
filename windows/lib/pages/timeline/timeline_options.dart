@@ -2,6 +2,17 @@ part of 'timeline_page.dart';
 
 const _timelineOptionsTitle = '排序与筛选';
 
+/// 时间表的两种展示形态（会话 CT 加）：封面墙 / 卡片，没有「详细信息」。
+enum TimelineView {
+  coverWall('封面墙', Icons.grid_view_rounded),
+  card('卡片', Icons.view_module_rounded);
+
+  const TimelineView(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
 extension _TimelineSortLabel on TimelineSort {
   String get label => switch (this) {
     TimelineSort.popularity => '热度优先',
@@ -64,13 +75,33 @@ class _TimelineOptionsButton extends StatelessWidget {
   }
 }
 
-class _TimelineOptionsSheet extends StatelessWidget {
-  const _TimelineOptionsSheet({required this.controller});
+class _TimelineOptionsSheet extends StatefulWidget {
+  const _TimelineOptionsSheet({
+    required this.controller,
+    required this.view,
+    required this.onViewChanged,
+  });
 
   final TimelineController controller;
+  final TimelineView view;
+  final ValueChanged<TimelineView> onViewChanged;
+
+  @override
+  State<_TimelineOptionsSheet> createState() => _TimelineOptionsSheetState();
+}
+
+class _TimelineOptionsSheetState extends State<_TimelineOptionsSheet> {
+  late TimelineView _view = widget.view;
+
+  void _pickView(TimelineView view) {
+    if (_view == view) return;
+    setState(() => _view = view);
+    widget.onViewChanged(view);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return Observer(
       builder: (context) {
         return Column(
@@ -85,6 +116,23 @@ class _TimelineOptionsSheet extends StatelessWidget {
                 shrinkWrap: true,
                 padding: materialBottomSheetContentPadding,
                 children: [
+                  ContentSection(
+                    title: '视图',
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final option in TimelineView.values)
+                          ChoiceChip(
+                            avatar: Icon(option.icon, size: 18),
+                            label: Text(option.label),
+                            selected: _view == option,
+                            onSelected: (_) => _pickView(option),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
                   ContentSection(
                     title: '排序',
                     child: Wrap(

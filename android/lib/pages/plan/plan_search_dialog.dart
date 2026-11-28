@@ -10,18 +10,30 @@ import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 
 /// 弹一个「添加番剧」对话框：只列名字，点一下直接追加到计划末尾。
-Future<void> showPlanSearchDialog(BuildContext context, String planId) {
+///
+/// [prepend] 传给 [LibraryStore.addAnimeToPlan]：计划表当前是倒序时传 true，
+/// 新条目在视图里仍然落在最下方。
+Future<void> showPlanSearchDialog(
+  BuildContext context,
+  String planId, {
+  bool prepend = false,
+}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
-    builder: (_) => PlanSearchDialog(planId: planId),
+    builder: (_) => PlanSearchDialog(planId: planId, prepend: prepend),
   );
 }
 
 class PlanSearchDialog extends StatefulWidget {
-  const PlanSearchDialog({super.key, required this.planId});
+  const PlanSearchDialog({
+    super.key,
+    required this.planId,
+    this.prepend = false,
+  });
 
   final String planId;
+  final bool prepend;
 
   @override
   State<PlanSearchDialog> createState() => _PlanSearchDialogState();
@@ -119,6 +131,7 @@ class _PlanSearchDialogState extends State<PlanSearchDialog> {
       final added = await LibraryStore.instance.addAnimeToPlan(
         plan.id,
         entry.key,
+        prepend: widget.prepend,
       );
       if (!mounted) return;
       KazumiDialog.showToast(message: added ? '已添加到计划' : '已经在计划里了');

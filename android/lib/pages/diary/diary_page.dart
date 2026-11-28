@@ -15,6 +15,7 @@ import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
+import 'package:acg_diary/pages/diary/diary_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
@@ -43,6 +44,7 @@ class _DiaryPageState extends State<DiaryPage> {
   static const Duration _memoryInterval = Duration(seconds: 7);
 
   final ScrollController _scroll = ScrollController();
+
   /// 滚动区视口的参照物：_syncMonthFromScroll 用它取 viewport 顶部，
   /// 判断哪个 Months 标题已经滚到顶上，从而把日历切到对应月份。
   final GlobalKey _viewportKey = GlobalKey();
@@ -72,6 +74,7 @@ class _DiaryPageState extends State<DiaryPage> {
   String _focusDate = '';
   String _keyword = '';
   bool _searching = false;
+
   /// 跳转/点日期引起的程序性滚动：期间不让滚动联动去改日历月份。
   bool _programmaticScroll = false;
   bool _newestFirst = GStorage.getSetting(AppSettings.diarySortNewest);
@@ -387,7 +390,8 @@ class _DiaryPageState extends State<DiaryPage> {
       final picked = bubbles[dayOfYear % bubbles.length];
       final entry = picked.$1;
       final bubble = picked.$2;
-      final years = today.year - (DateTime.tryParse(bubble.date)?.year ?? today.year);
+      final years =
+          today.year - (DateTime.tryParse(bubble.date)?.year ?? today.year);
       items.add(
         _MemoryItem(
           tag: '$years 年前的简评',
@@ -571,11 +575,10 @@ class _DiaryPageState extends State<DiaryPage> {
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: TonalCard(
-                  // 收起时别把内边距压得太狠：原来上下 4/8，年月标题和箭头几乎
-                  // 贴住卡片边缘，卡片显得很扁；放宽到上下 10，和展开态同一档。
+                  // 收起态只剩一行年月标题，上下 8 就够呼吸了，比展开态再省 4dp。
                   padding: (landscape || _calendarExpanded)
                       ? const EdgeInsets.fromLTRB(14, 12, 14, 14)
-                      : const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      : const EdgeInsets.fromLTRB(14, 8, 14, 8),
                   // 横屏：日历在左、回忆卡在右，合成顶部一张卡常驻（与电脑版同款）。
                   child: landscape
                       ? _landscapeHeader(calendar, memoryCard)
@@ -591,62 +594,62 @@ class _DiaryPageState extends State<DiaryPage> {
             child: KeyedSubtree(
               key: _viewportKey,
               child: CustomScrollView(
-              controller: _scroll,
-              slivers: [
-                // 竖屏的回忆卡留在滚动区最前面，跟日记列表一起向上滚走；
-                // 横屏它已经在顶部右半边了，这里不再重复放一份。
-                if (!landscape)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
-                      // 是带底色的 Material，不需要再套一层 TonalCard。
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: SizedBox(
-                        // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
-                        // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
-                        // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
-                        height: (MediaQuery.sizeOf(context).height * 0.23)
-                            .clamp(112.0, 190.0)
-                            .toDouble(),
-                        child: memoryCard,
+                controller: _scroll,
+                slivers: [
+                  // 竖屏的回忆卡留在滚动区最前面，跟日记列表一起向上滚走；
+                  // 横屏它已经在顶部右半边了，这里不再重复放一份。
+                  if (!landscape)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
+                        // 是带底色的 Material，不需要再套一层 TonalCard。
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: SizedBox(
+                          // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
+                          // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
+                          // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
+                          height: (MediaQuery.sizeOf(context).height * 0.23)
+                              .clamp(112.0, 190.0)
+                              .toDouble(),
+                          child: memoryCard,
+                        ),
                       ),
                     ),
-                  ),
-                if (items.isEmpty)
-                  // 空状态铺满剩下的高度。
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _emptyState(context),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                    sliver: SliverList.builder(
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        if (item is _MonthSection) {
-                          return _MonthHeader(
-                            key: _monthKeys[item.key],
-                            title: monthTitle(item.month),
+                  if (items.isEmpty)
+                    // 空状态铺满剩下的高度。
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _emptyState(context),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                      sliver: SliverList.builder(
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          if (item is _MonthSection) {
+                            return _MonthHeader(
+                              key: _monthKeys[item.key],
+                              title: monthTitle(item.month),
+                            );
+                          }
+                          final diary = item as DiaryEntry;
+                          return _DiaryCard(
+                            key: _cardKeys.putIfAbsent(
+                              diary.id,
+                              () => GlobalKey(),
+                            ),
+                            diary: diary,
+                            animeTitle: _animeTitle(diary),
+                            // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
+                            // 描边，看起来像选中框（focus 只用于日历选中）。
+                            onTap: () => _openDetail(diary),
                           );
-                        }
-                        final diary = item as DiaryEntry;
-                        return _DiaryCard(
-                          key: _cardKeys.putIfAbsent(
-                            diary.id,
-                            () => GlobalKey(),
-                          ),
-                          diary: diary,
-                          animeTitle: _animeTitle(diary),
-                          // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
-                          // 描边，看起来像选中框（focus 只用于日历选中）。
-                          onTap: () => _openDetail(diary),
-                        );
-                      },
+                        },
+                      ),
                     ),
-                  ),
-              ],
+                ],
               ),
             ),
           ),
@@ -675,10 +678,7 @@ class _DiaryPageState extends State<DiaryPage> {
             const SizedBox(width: gap),
           ],
         ),
-        Positioned.fill(
-          left: calendarWidth + gap,
-          child: memoryCard,
-        ),
+        Positioned.fill(left: calendarWidth + gap, child: memoryCard),
       ],
     );
   }
@@ -992,11 +992,9 @@ class _MemoryCard extends StatelessWidget {
                                         height: i == index ? 7 : 5,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                              color: i == index
-                                  ? accent
-                                  : accent.withValues(
-                                      alpha: 0.28,
-                                    ),
+                                          color: i == index
+                                              ? accent
+                                              : accent.withValues(alpha: 0.28),
                                         ),
                                       ),
                                     ),
@@ -1076,103 +1074,127 @@ class _FullMonthCalendar extends StatelessWidget {
       ],
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: InkWell(
-            onTap: onOpenFilter,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    monthTitle(month),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.arrow_drop_down,
+    // 会话 CV：收起态的箭头不再单独占一行，而是浮在卡片右上角、和年月标题同一
+    // 行，收起时整张卡片矮 26dp；展开时用 AnimatedAlign 滑到网格下方居中，回到
+    // 原来的位置。两种状态之间箭头有 200ms 的位置过渡，不是突然跳过去。
+    final toggle = !showToggle
+        ? null
+        : SizedBox(
+            width: 40,
+            height: 26,
+            child: Material(
+              type: MaterialType.transparency,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onToggleExpanded,
+                child: Center(
+                  child: Icon(
+                    expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
                     size: 20,
                     color: colors.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          // 会话 AY：收起时整个网格（星期行 + 日期）都不构建，只留年月标题
-          // 和下面的箭头；不再像之前那样还露一周。
-          child: expanded
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 2),
-                    weekdayHeader,
-                    const SizedBox(height: 2),
-                    // 固定 6 行的高度，实际行数不足时下方留空（行距不动）。
-                    SizedBox(
-                      height: gridHeight,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var row = 0; row < rows; row++)
-                            _weekRow(
-                              context,
-                              row,
-                              leading,
-                              daysInMonth,
-                              today,
-                              rowHeight,
-                            ),
-                          const Spacer(),
-                        ],
-                      ),
-                    ),
-                  ],
-                )
-              : const SizedBox.shrink(),
-        ),
-        // 展开 / 收起把手放在日期下方。收起时只剩年月 + 箭头，点箭头铺开整月。
-        // 外面套一层 Material(圆) + CircleBorder，水波纹和按下高亮都是正圆，
-        // 不再是一条横贯卡片的长条；热区仍按 40×24 算，好按。
-        // 横屏不画：那边强制展开，留着只会白占 24dp 高度。
-        if (showToggle) ...[
-          const SizedBox(height: 2),
-          Align(
-            child: SizedBox(
-              width: 40,
-              height: 24,
-              child: Material(
-                type: MaterialType.transparency,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onToggleExpanded,
-                  child: Center(
-                    child: Icon(
-                      expanded
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      size: 20,
-                      color: colors.onSurfaceVariant,
-                    ),
                   ),
                 ),
               ),
             ),
+          );
+
+    return Stack(
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 年月标题居中放在日历正上方（会话 CV：原来靠左），字号提到
+            // titleMedium；箭头浮在右上角，不吃行高。
+            Align(
+              alignment: Alignment.center,
+              child: InkWell(
+                onTap: onOpenFilter,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        monthTitle(month),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.arrow_drop_down,
+                        size: 22,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              // 会话 AY：收起时整个网格（星期行 + 日期）都不构建，只留年月标题
+              // 和箭头；不再像之前那样还露一周。
+              // 会话 CV：展开时网格下方留 26dp 给「底部居中」的箭头，收起时这
+              // 块空白跟着一起被 AnimatedSize 收掉。
+              child: expanded
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 2),
+                        weekdayHeader,
+                        const SizedBox(height: 2),
+                        // 固定 6 行的高度，实际行数不足时下方留空（行距不动）。
+                        SizedBox(
+                          height: gridHeight,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var row = 0; row < rows; row++)
+                                _weekRow(
+                                  context,
+                                  row,
+                                  leading,
+                                  daysInMonth,
+                                  today,
+                                  rowHeight,
+                                ),
+                              const Spacer(),
+                            ],
+                          ),
+                        ),
+                        if (showToggle) const SizedBox(height: 26),
+                      ],
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+        // 箭头叠在整块日历之上，用对齐方式表达位置：收起 = 右上角，
+        // 展开 = 网格下方居中。AnimatedAlign 负责两者之间的位移。
+        if (toggle != null)
+          Positioned.fill(
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              // 收起时 Stack 只有标题那一行高，centerRight 正好把 26dp 的箭头
+              // 在行内垂直居中；展开时降到底部居中。
+              alignment: expanded
+                  ? Alignment.bottomCenter
+                  : Alignment.centerRight,
+              child: toggle,
+            ),
           ),
-        ],
       ],
     );
   }
@@ -1244,8 +1266,7 @@ class _FullMonthCalendar extends StatelessWidget {
     final selected = selectedDate == ymd;
     // 日格数字再白一点：这套深色主题的 onSurface / onSurfaceVariant 都偏灰绿，
     // 往白色提一档，层次（普通 / 今天·选中）不变。浅色主题不动，免得白字看不见。
-    Color brighten(Color base) =>
-        theme.brightness == Brightness.dark
+    Color brighten(Color base) => theme.brightness == Brightness.dark
         ? (Color.lerp(base, Colors.white, 0.35) ?? base)
         : base;
     return GestureDetector(
@@ -1499,7 +1520,9 @@ class _SortChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? colors.secondaryContainer : colors.surfaceContainerHigh,
+          color: selected
+              ? colors.secondaryContainer
+              : colors.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
@@ -1653,9 +1676,18 @@ class _DiaryCardState extends State<_DiaryCard> {
                     ),
                   ),
                 ],
+                if (widget.diary.images.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DiaryImageStrip(
+                    paths: widget.diary.images,
+                    title: widget.diary.displayTitle,
+                  ),
+                ],
                 if (widget.animeTitle.isNotEmpty) ...[
                   const SizedBox(height: 8),
+                  // 番剧放最下一行、右对齐：跟左侧标题和正文错开，一眼看出写的是哪部。
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       Icon(
                         Icons.movie_outlined,
@@ -1668,6 +1700,7 @@ class _DiaryCardState extends State<_DiaryCard> {
                           widget.animeTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: colors.primary,
                           ),

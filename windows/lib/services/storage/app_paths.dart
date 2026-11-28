@@ -38,6 +38,10 @@ class AppPaths {
     'setting',
   ];
 
+  /// 「删除全部数据」之后写下的一次性标记：下次启动不要再把旧 Kazumi 目录
+  /// 的收藏 / 设置搬进来，否则刚清空的应用会立刻被旧数据填回去。
+  static const String _noLegacyMigrationMarker = '.no_legacy_migration';
+
   static String? _cachedSupportPath;
 
   /// 应用数据根目录（数据库、日志、同步缓存都放这里）。
@@ -81,6 +85,11 @@ class AppPaths {
     if (appData == null || appData.isEmpty) return;
 
     final targetHive = await hivePath();
+    final marker = File(
+      '$targetHive${Platform.pathSeparator}$_noLegacyMigrationMarker',
+    );
+    if (await marker.exists()) return;
+
     final targetCollectibles =
         File('$targetHive${Platform.pathSeparator}collectibles.hive');
     if (await _isNonEmpty(targetCollectibles)) {
@@ -119,6 +128,18 @@ class AppPaths {
       }
       return;
     }
+  }
+
+  /// 「删除全部数据」之后调用：阻止下次启动再把旧 Kazumi 目录的数据搬进来。
+  ///
+  /// 只写一个空标记文件，不含任何用户数据；写失败也无所谓（最坏是旧收藏
+  /// 被搬一次，用户可以在应用里再删）。
+  static Future<void> suppressLegacyMigration() async {
+    try {
+      final hive = await hivePath();
+      await File('$hive${Platform.pathSeparator}$_noLegacyMigrationMarker')
+          .writeAsString(DateTime.now().toIso8601String());
+    } catch (_) {}
   }
 
   static Future<bool> _isNonEmpty(File file) async {

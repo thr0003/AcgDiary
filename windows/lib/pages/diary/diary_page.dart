@@ -15,6 +15,7 @@ import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
+import 'package:acg_diary/pages/diary/diary_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
@@ -376,7 +377,8 @@ class _DiaryPageState extends State<DiaryPage> {
       final picked = bubbles[dayOfYear % bubbles.length];
       final entry = picked.$1;
       final bubble = picked.$2;
-      final years = today.year - (DateTime.tryParse(bubble.date)?.year ?? today.year);
+      final years =
+          today.year - (DateTime.tryParse(bubble.date)?.year ?? today.year);
       items.add(
         _MemoryItem(
           tag: '$years 年前的简评',
@@ -560,10 +562,7 @@ class _DiaryPageState extends State<DiaryPage> {
                               const SizedBox(width: 18),
                             ],
                           ),
-                          Positioned.fill(
-                            left: 296 + 18,
-                            child: memoryCard,
-                          ),
+                          Positioned.fill(left: 296 + 18, child: memoryCard),
                         ],
                       );
                     },
@@ -917,11 +916,9 @@ class _MemoryCard extends StatelessWidget {
                                         height: i == index ? 7 : 5,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                              color: i == index
-                                  ? accent
-                                  : accent.withValues(
-                                      alpha: 0.28,
-                                    ),
+                                          color: i == index
+                                              ? accent
+                                              : accent.withValues(alpha: 0.28),
                                         ),
                                       ),
                                     ),
@@ -978,26 +975,28 @@ class _FullMonthCalendar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 年月标题居中放在日历正上方（会话 CV：原来靠左，跟整块日历的
+        // 视觉重心不一致），字号从 titleSmall 提到 titleMedium。
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: Alignment.center,
           child: InkWell(
             onTap: onOpenFilter,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     monthTitle(month),
-                    style: theme.textTheme.titleSmall?.copyWith(
+                    style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(width: 2),
                   Icon(
                     Icons.arrow_drop_down,
-                    size: 20,
+                    size: 22,
                     color: colors.onSurfaceVariant,
                   ),
                 ],
@@ -1316,7 +1315,9 @@ class _SortChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? colors.secondaryContainer : colors.surfaceContainerHigh,
+          color: selected
+              ? colors.secondaryContainer
+              : colors.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
@@ -1470,9 +1471,18 @@ class _DiaryCardState extends State<_DiaryCard> {
                     ),
                   ),
                 ],
+                if (widget.diary.images.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DiaryImageStrip(
+                    paths: widget.diary.images,
+                    title: widget.diary.displayTitle,
+                  ),
+                ],
                 if (widget.animeTitle.isNotEmpty) ...[
                   const SizedBox(height: 8),
+                  // 番剧放最下一行、右对齐：跟左侧标题和正文错开，一眼看出写的是哪部。
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       Icon(
                         Icons.movie_outlined,
@@ -1485,6 +1495,7 @@ class _DiaryCardState extends State<_DiaryCard> {
                           widget.animeTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: colors.primary,
                           ),

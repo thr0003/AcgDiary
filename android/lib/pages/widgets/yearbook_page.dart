@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
+import 'package:acg_diary/bean/card/bangumi_card_tile.dart';
 import 'package:acg_diary/bean/card/bangumi_cover_tile.dart';
 import 'package:acg_diary/bean/widget/bangumi_mirror_error_widget.dart';
 import 'package:acg_diary/bean/widget/cover_wall.dart';
@@ -10,7 +11,19 @@ import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/logging/logger.dart';
+import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/theme.dart';
+
+/// 年鉴的两种展示形态（会话 CT 加）：封面墙 / 卡片，没有「详细信息」。
+enum _YearbookView {
+  coverWall('封面墙', Icons.grid_view_rounded),
+  card('卡片', Icons.view_module_rounded);
+
+  const _YearbookView(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
 
 /// 年鉴：给定年 + 季度首月（1 / 4 / 7 / 10），拉 Bangumi 全量新番铺照片墙。
 ///
@@ -26,8 +39,14 @@ class YearbookPage extends StatefulWidget {
 
 class _YearbookPageState extends State<YearbookPage> {
   static const List<int> _months = <int>[1, 4, 7, 10];
-  static const int _pageSize = 50;
-  static const int _maxPages = 8;
+
+  /// 这个搜索接口单页上限就是 20 条（时间表原代码同样按 20 分页），
+  /// 传 50 也只回 20 条 —— 之前按 50 分页，第一页就被「不足一页」判成结束了，
+  /// 所以每季永远只有 20 部。
+  static const int _pageSize = 20;
+
+  /// 20 × 30 = 600 部的余量，一季新番最多一两百部，翻得完。
+  static const int _maxPages = 30;
 
   late int _year;
   late int _month;
@@ -36,6 +55,9 @@ class _YearbookPageState extends State<YearbookPage> {
   bool _loading = true;
   bool _failed = false;
   int _requestId = 0;
+
+  /// 默认保持原来的照片墙；卡片视图切换只在本页存活，不写设置。
+  _YearbookView _view = _YearbookView.coverWall;
 
   @override
   void initState() {
@@ -91,7 +113,9 @@ class _YearbookPageState extends State<YearbookPage> {
       if (mounted && requestId == _requestId) {
         setState(() => _items = List<BangumiItem>.of(collected));
       }
-      if (added == 0 || flat.length < _pageSize) break;
+      // 只用「整页没有一条新番」判结束：airWeekday=0 的条目会在分桶时被丢掉，
+      // 拿 flatten 后的长度跟 _pageSize 比会误判为最后一页。
+      if (added == 0) break;
     }
 
     if (requestId != _requestId || !mounted) return;
@@ -125,18 +149,23 @@ class _YearbookPageState extends State<YearbookPage> {
     final colors = theme.colorScheme;
     return PopupMenuButton<int>(
       tooltip: '选择年份',
-      initialValue: _year,
+      // 不传 initialValue：一旦和 item 的 value 相同，PopupMenuItem 会给自己涂一块
+      // 直角高亮（面板的圆角盖不住），就是那个很丑的矩形。选中态由面板自己画。
       position: PopupMenuPosition.under,
       borderRadius: BorderRadius.circular(kTapFeedbackRadius),
       padding: EdgeInsets.zero,
-      elevation: 0,
-      color: Colors.transparent,
+      // 弹窗的底色 / 圆角 / 阴影交给菜单自己画：面板自己画阴影会被菜单裁掉。
+      elevation: 8,
+      shadowColor: colors.shadow.withValues(alpha: 0.4),
+      color: colors.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       constraints: const BoxConstraints.tightFor(width: 360),
       onSelected: (_) {},
       itemBuilder: (context) => [
         PopupMenuItem<int>(
-          value: _year,
-          height: 150,
+          // 哨兵值，永远不会等于任何年份，避免菜单再认成「当前项」。
+          value: -1,
+          height: 168,
           padding: EdgeInsets.zero,
           child: _YearGridPanel(
             currentYear: _year,
@@ -191,6 +220,12 @@ class _YearbookPageState extends State<YearbookPage> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: _buildViewButton(theme),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,
@@ -204,7 +239,7 @@ class _YearbookPageState extends State<YearbookPage> {
                   padding: EdgeInsets.fromLTRB(inset, 4, inset, 0),
                   child: _buildHeader(theme),
                 ),
-                Expanded(child: _buildBody(inset)),
+                Expanded(child: _buildBody(inset, contentWidth)),
               ],
             );
           },
@@ -275,7 +310,71 @@ class _YearbookPageState extends State<YearbookPage> {
     );
   }
 
-  Widget _buildBody(double inset) {
+  /// 右上角视图切换：与时间表那个选项按钮同一位置、同一套胶囊样式，
+  /// 区别只在于这里只有两项，点开直接是个小菜单，不再单开面板。
+  Widget _buildViewButton(ThemeData theme) {
+    final colors = theme.colorScheme;
+    return PopupMenuButton<_YearbookView>(
+      tooltip: '切换视图：${_view.label}',
+      position: PopupMenuPosition.under,
+      initialValue: _view,
+      borderRadius: BorderRadius.circular(16),
+      onSelected: (view) {
+        if (view == _view) return;
+        setState(() => _view = view);
+      },
+      itemBuilder: (context) => [
+        for (final view in _YearbookView.values)
+          PopupMenuItem(
+            value: view,
+            child: Row(
+              children: [
+                Icon(
+                  view.icon,
+                  size: 18,
+                  color: view == _view
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Text(view.label),
+                if (view == _view) ...[
+                  const Spacer(),
+                  Icon(Icons.check, size: 18, color: colors.primary),
+                ],
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_view.icon, size: 18, color: colors.onSecondaryContainer),
+            const SizedBox(width: 6),
+            Text(
+              _view.label,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.onSecondaryContainer,
+              ),
+            ),
+            Icon(
+              Icons.arrow_drop_down,
+              size: 18,
+              color: colors.onSecondaryContainer,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(double inset, double contentWidth) {
     if (_failed) {
       return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -296,7 +395,14 @@ class _YearbookPageState extends State<YearbookPage> {
       );
     }
 
-    // 与数据库封面墙共用 [CoverWall]：同一套列宽 / 行距，手机竖屏保底三列。
+    return switch (_view) {
+      _YearbookView.coverWall => _buildCoverWall(inset),
+      _YearbookView.card => _buildCards(inset, contentWidth),
+    };
+  }
+
+  /// 封面墙：与数据库封面墙共用 [CoverWall]（同一套列宽 / 行距，手机竖屏保底三列）。
+  Widget _buildCoverWall(double inset) {
     return CoverWall(
       padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
       itemCount: _items.length,
@@ -305,6 +411,33 @@ class _YearbookPageState extends State<YearbookPage> {
         return BangumiCoverTile(
           item: item,
           metrics: metrics,
+          onTap: () => context.pushNamed('/info/', arguments: item),
+        );
+      },
+    );
+  }
+
+  /// 卡片：与数据库「卡片」视图同款 2:1 卡片（左封面 + 右标题）。
+  Widget _buildCards(double inset, double contentWidth) {
+    final metrics = BangumiCardMetrics.of(
+      contentWidth,
+      phonePortrait:
+          !isDesktop() &&
+          MediaQuery.orientationOf(context) == Orientation.portrait,
+    );
+    return GridView.builder(
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: metrics.columns,
+        mainAxisSpacing: BangumiCardMetrics.gap,
+        crossAxisSpacing: BangumiCardMetrics.gap,
+        mainAxisExtent: metrics.cardHeight,
+      ),
+      itemCount: _items.length,
+      itemBuilder: (context, index) {
+        final item = _items[index];
+        return BangumiCardTile(
+          item: item,
           onTap: () => context.pushNamed('/info/', arguments: item),
         );
       },
@@ -344,7 +477,8 @@ class _YearGridPanelState extends State<_YearGridPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final decades = <int>[];
     for (var d = widget.maxYear ~/ 10 * 10; d >= widget.minYear; d -= 10) {
       decades.add(d);
@@ -356,50 +490,97 @@ class _YearGridPanelState extends State<_YearGridPanel> {
       years.add(y);
     }
 
+    // 底色 / 圆角 / 阴影由外层菜单（PopupMenuButton 的 shape + elevation）承担，
+    // 这里只管排版，避免自己画的阴影被菜单的裁剪切掉。
+    // 不透明底色：PopupMenuItem 自己 hover / pressed 时会在整块 item 上画一层直角
+    // 高亮，这层底色把它盖住，只剩面板内部的圆角元素。
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
-        border: Border.all(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      padding: const EdgeInsets.all(12),
+      color: colors.surfaceContainerHigh,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
+          Row(
             children: [
-              for (final decade in decades)
-                _YearDecadeChip(
-                  label: '${decade}s',
-                  selected: decade == _decade,
-                  onTap: () {
-                    if (decade != _decade) setState(() => _decade = decade);
-                  },
+              Text(
+                '选择年份',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.3,
                 ),
+              ),
+              const Spacer(),
+              // 顺带告诉用户这个年代实际覆盖到哪几年（最新年代只到明年）。
+              Text(
+                '$firstYear – $lastYear',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant.withValues(alpha: 0.75),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          GridView.count(
-            crossAxisCount: 5,
+          _buildDecadeBar(colors, decades),
+          const SizedBox(height: 14),
+          // 固定 38 高的格子（原来按比例算，宽度一变高度就飘）。
+          GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 4,
-            childAspectRatio: 65 / 34,
-            children: [
-              for (final year in years)
-                _YearCell(
-                  year: year,
-                  selected: year == widget.currentYear,
-                  onTap: () => widget.onPick(year),
-                ),
-            ],
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 5,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              mainAxisExtent: 38,
+            ),
+            itemCount: years.length,
+            itemBuilder: (context, index) => _YearCell(
+              year: years[index],
+              selected: years[index] == widget.currentYear,
+              onTap: () => widget.onPick(years[index]),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 年代条：6 段以内平分整行；再往后（2030 年时 maxYear=2031，会变成 7 段）平分
+  /// 会把「2030s」这类标签挤成蚂蚁字，改成固定段宽 + 横向滚动，面板宽度不跟着涨
+  /// （手机屏宽有限，动态加宽会顶出屏幕）。
+  Widget _buildDecadeBar(ColorScheme colors, List<int> decades) {
+    final chips = <Widget>[
+      for (final decade in decades)
+        _YearDecadeChip(
+          label: '${decade}s',
+          selected: decade == _decade,
+          onTap: () {
+            if (decade != _decade) setState(() => _decade = decade);
+          },
+        ),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: decades.length <= 6
+          ? Row(
+              children: [
+                for (final chip in chips) Expanded(child: chip),
+              ],
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final chip in chips) SizedBox(width: 54, child: chip),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -417,23 +598,53 @@ class _YearDecadeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        height: 28,
         decoration: BoxDecoration(
-          color: selected ? colors.secondaryContainer : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(6),
+          color: selected ? colors.secondaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: colors.shadow.withValues(alpha: 0.12),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
         ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: selected
-                ? colors.onSecondaryContainer
-                : colors.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w600 : null,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(9),
+            child: Center(
+              // 极窄窗口下 6 段平分可能挤，缩字而不是撑破。
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: selected
+                          ? colors.onSecondaryContainer
+                          : colors.onSurfaceVariant,
+                      fontWeight: selected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -454,21 +665,36 @@ class _YearCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        alignment: Alignment.center,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(11),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: selected ? colors.secondaryContainer : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(6),
+          color: selected ? colors.primaryContainer : Colors.transparent,
+          border: selected
+              ? null
+              : Border.all(color: colors.outlineVariant.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(11),
         ),
-        child: Text(
-          selected ? '✓ $year' : '$year',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: selected ? colors.onSecondaryContainer : colors.onSurface,
-            fontWeight: selected ? FontWeight.w600 : null,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: Center(
+              child: Text(
+                '$year',
+                maxLines: 1,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: selected
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
           ),
         ),
       ),

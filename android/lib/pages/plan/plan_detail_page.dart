@@ -152,7 +152,12 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   }
 
   Future<void> _addAnime() async {
-    await showPlanSearchDialog(context, widget.planId);
+    // 倒序时把新条目插到数据最前，视图反转后它仍显示在最下方。
+    await showPlanSearchDialog(
+      context,
+      widget.planId,
+      prepend: _reversed && !_sorting,
+    );
   }
 
   @override
