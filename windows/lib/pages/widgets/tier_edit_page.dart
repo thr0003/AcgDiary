@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
@@ -8,7 +6,6 @@ import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/widgets/tier_list_project.dart';
-import 'package:acg_diary/pages/widgets/widget_anime_picker.dart';
 import 'package:acg_diary/pages/widgets/widget_cover_tile.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
@@ -265,31 +262,12 @@ class _TierEditPageState extends State<TierEditPage> {
     _commit(project.tiers, pool: [...project.pool, entry]);
   }
 
-  Future<void> _addLocalImage(String source) async {
-    final path = await WidgetCoverService.copyLocalImage(source);
-    if (path.isEmpty) {
-      KazumiDialog.showToast(message: '复制图片失败');
-      return;
-    }
-    final entry = TierItem(
-      id: 'item-${DateTime.now().microsecondsSinceEpoch}',
-      title: '',
-      imagePath: path,
-      kind: TierItemKind.local,
-    );
-    if (!mounted) return;
-    final project = _project;
-    if (project == null) return;
-    _commit(project.tiers, pool: [...project.pool, entry]);
-  }
-
   Future<void> _showAddSheet() async {
     await showDialog<void>(
       context: context,
       builder: (_) => _AddItemDialog(
         isAdded: _isAdded,
         onPickAnime: _addAnimeToPool,
-        onPickLocal: _addLocalImage,
       ),
     );
   }
@@ -299,7 +277,7 @@ class _TierEditPageState extends State<TierEditPage> {
       context: context,
       builder: (context) => SimpleDialog(
         title: Text(
-          item.title.isEmpty ? '这张图片' : item.title,
+          item.title,
           style: Theme.of(context).textTheme.titleMedium,
         ),
         children: [
@@ -753,35 +731,32 @@ class _PoolSection extends StatelessWidget {
   }
 }
 
-/// 备选加号弹窗：搜索番剧 / 本地图片。
+/// 备选加号弹窗：搜番剧，点一下即加入备选。
+///
+/// 原来还有「本地图片」tab，已按需求删掉 —— 本软件的「导入本地图片」
+/// 只留给日记，分级榜里的封面一律走 Bangumi。
 class _AddItemDialog extends StatefulWidget {
   const _AddItemDialog({
     required this.isAdded,
     required this.onPickAnime,
-    required this.onPickLocal,
   });
 
   final bool Function(int bangumiId) isAdded;
   final Future<void> Function(BangumiItem item) onPickAnime;
-  final Future<void> Function(String source) onPickLocal;
 
   @override
   State<_AddItemDialog> createState() => _AddItemDialogState();
 }
 
-class _AddItemDialogState extends State<_AddItemDialog>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+class _AddItemDialogState extends State<_AddItemDialog> {
   final TextEditingController _search = TextEditingController();
   List<BangumiItem> _results = const [];
   bool _loading = false;
   bool _searched = false;
   String _lastKeyword = '';
-  String _localPath = '';
 
   @override
   void dispose() {
-    _tabs.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -813,16 +788,9 @@ class _AddItemDialogState extends State<_AddItemDialog>
     setState(() {});
   }
 
-  Future<void> _pickLocal() async {
-    final path = await pickLocalImagePath();
-    if (path == null || !mounted) return;
-    setState(() => _localPath = path);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
       clipBehavior: Clip.antiAlias,
@@ -848,20 +816,7 @@ class _AddItemDialogState extends State<_AddItemDialog>
                 ],
               ),
             ),
-            TabBar(
-              controller: _tabs,
-              labelColor: colors.primary,
-              tabs: const [
-                Tab(text: '搜索番剧'),
-                Tab(text: '本地图片'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [_buildSearchTab(theme), _buildLocalTab(theme)],
-              ),
-            ),
+            Expanded(child: _buildSearchTab(theme)),
           ],
         ),
       ),
@@ -957,66 +912,4 @@ class _AddItemDialogState extends State<_AddItemDialog>
     );
   }
 
-  Widget _buildLocalTab(ThemeData theme) {
-    final colors = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Column(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: _pickLocal,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: _localPath.isEmpty
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.image_outlined,
-                            size: 28,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '选择图片',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Image.file(
-                        File(_localPath),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _localPath.isEmpty
-                  ? null
-                  : () async {
-                      await widget.onPickLocal(_localPath);
-                      if (!mounted) return;
-                      Navigator.of(context).maybePop();
-                    },
-              child: const Text('加入备选'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

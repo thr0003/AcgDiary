@@ -1,26 +1,23 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
-import 'package:acg_diary/services/widgets/widget_cover_service.dart';
 
-/// 选番结果：二选一，要么是一条 Bangumi 条目，要么是一张本地图片。
+/// 选番结果：一条 Bangumi 条目。
+///
+/// 原来还能返回一张本地图片（本地建档），该入口已按需求删掉 ——
+/// 本软件的「导入本地图片」只留给日记。
 class AnimePickResult {
-  const AnimePickResult.anime(this.anime) : localImagePath = null;
+  const AnimePickResult.anime(this.anime);
 
-  const AnimePickResult.localImage(this.localImagePath) : anime = null;
-
-  final BangumiItem? anime;
-  final String? localImagePath;
+  final BangumiItem anime;
 }
 
-/// 数据库页的「添加番剧」/ 详情页的「重新映射到番剧」共用的选番弹窗。
+/// 详情页的「重新映射到番剧」用的选番弹窗。
 ///
 /// 样式与从夯到拉 / 最佳盘点的选番弹窗一致：纯名字列表，点一下即选中。
 /// [isAdded] 只用来打勾（库里已有），不会禁用点击 —— 点已有的条目就是
@@ -30,7 +27,6 @@ class AnimePickResult {
 Future<AnimePickResult?> showAnimePickDialog(
   BuildContext context, {
   String title = '添加番剧',
-  bool showLocalTab = true,
   int? currentId,
   bool Function(int bangumiId)? isAdded,
 }) {
@@ -39,7 +35,6 @@ Future<AnimePickResult?> showAnimePickDialog(
     barrierDismissible: true,
     builder: (_) => AnimePickDialog(
       title: title,
-      showLocalTab: showLocalTab,
       currentId: currentId,
       isAdded: isAdded,
     ),
@@ -50,13 +45,11 @@ class AnimePickDialog extends StatefulWidget {
   const AnimePickDialog({
     super.key,
     this.title = '添加番剧',
-    this.showLocalTab = true,
     this.currentId,
     this.isAdded,
   });
 
   final String title;
-  final bool showLocalTab;
   final int? currentId;
   final bool Function(int bangumiId)? isAdded;
 
@@ -64,26 +57,18 @@ class AnimePickDialog extends StatefulWidget {
   State<AnimePickDialog> createState() => _AnimePickDialogState();
 }
 
-class _AnimePickDialogState extends State<AnimePickDialog>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: widget.showLocalTab ? 2 : 1,
-    vsync: this,
-  );
+class _AnimePickDialogState extends State<AnimePickDialog> {
   final TextEditingController _controller = TextEditingController();
   List<BangumiItem> _results = const [];
   bool _loading = false;
   bool _searched = false;
   String _lastKeyword = '';
   Timer? _debounce;
-  String? _localPath;
-  bool _copying = false;
 
   @override
   void dispose() {
     _debounce?.cancel();
     _controller.dispose();
-    _tabs.dispose();
     super.dispose();
   }
 
@@ -123,37 +108,9 @@ class _AnimePickDialogState extends State<AnimePickDialog>
     });
   }
 
-  Future<void> _pickLocal() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: false,
-      withData: false,
-    );
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.first.path;
-    if (path == null || path.isEmpty || !File(path).existsSync()) return;
-    if (!mounted) return;
-    setState(() => _localPath = path);
-  }
-
-  Future<void> _confirmLocal() async {
-    final path = _localPath;
-    if (path == null || _copying) return;
-    setState(() => _copying = true);
-    final copied = await WidgetCoverService.copyLocalImage(path);
-    if (!mounted) return;
-    if (copied.isEmpty) {
-      setState(() => _copying = false);
-      KazumiDialog.showToast(message: '复制图片失败');
-      return;
-    }
-    Navigator.of(context).pop(AnimePickResult.localImage(copied));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final height = (MediaQuery.sizeOf(context).height * 0.7).clamp(
       340.0,
       540.0,
@@ -188,20 +145,7 @@ class _AnimePickDialogState extends State<AnimePickDialog>
                 ],
               ),
             ),
-            if (widget.showLocalTab)
-              TabBar(
-                controller: _tabs,
-                labelColor: colors.primary,
-                tabs: const [Tab(text: '搜索番剧'), Tab(text: '本地图片')],
-              ),
-            Expanded(
-              child: widget.showLocalTab
-                  ? TabBarView(
-                      controller: _tabs,
-                      children: [_buildSearchTab(theme), _buildLocalTab(theme)],
-                    )
-                  : _buildSearchTab(theme),
-            ),
+            Expanded(child: _buildSearchTab(theme)),
           ],
         ),
       ),
@@ -310,58 +254,6 @@ class _AnimePickDialogState extends State<AnimePickDialog>
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildLocalTab(ThemeData theme) {
-    final colors = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        children: [
-          const Spacer(),
-          GestureDetector(
-            onTap: _pickLocal,
-            child: Container(
-              width: 140,
-              height: 186,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.outlineVariant),
-                image: _localPath == null
-                    ? null
-                    : DecorationImage(
-                        image: FileImage(File(_localPath!)),
-                        fit: BoxFit.cover,
-                      ),
-              ),
-              child: _localPath == null
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.add_photo_alternate_outlined,
-                          size: 30,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 8),
-                        Text('选择图片', style: theme.textTheme.bodySmall),
-                      ],
-                    )
-                  : null,
-            ),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _localPath == null || _copying ? null : _confirmLocal,
-              child: Text(_copying ? '处理中…' : '确定'),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
@@ -216,18 +214,4 @@ class _WidgetAnimePickerState extends State<WidgetAnimePicker> {
       ),
     );
   }
-}
-
-/// 选一张本地图片，返回原路径（复制进私有目录由调用方负责）。
-Future<String?> pickLocalImagePath() async {
-  final result = await FilePicker.platform.pickFiles(
-    type: FileType.image,
-    allowMultiple: false,
-    withData: false,
-  );
-  if (result == null || result.files.isEmpty) return null;
-  final path = result.files.first.path;
-  if (path == null || path.isEmpty) return null;
-  if (!File(path).existsSync()) return null;
-  return path;
 }

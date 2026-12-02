@@ -35,7 +35,8 @@ class EntryCover extends StatelessWidget {
       );
     }
 
-    // 本地图片（本地建档 / 手动换图）：直接读文件，不走网络。
+    // 已经存到私有目录的封面（「数据库图片本地保存」的 solidify 产物、
+    // 从夯到拉 / 盘点的封面副本）：直接读文件，不走网络。
     if (!_isRemote(trimmed)) {
       final path = trimmed.startsWith('file://')
           ? trimmed.substring(7)
