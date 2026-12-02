@@ -57,16 +57,27 @@ class _ReviewDraft {
   late final FocusNode focusNode;
   final VoidCallback? onBlur;
 
+  /// 是否处于输入态。
+  ///
+  /// 气泡平时是**只读文本**，只有点右上角三点的「修改」、或者刚点加号新增
+  /// 时才切成输入框并聚焦 —— 入口只有这两个，点气泡本身不进入编辑。
+  /// 一失焦（点别处、点另一条气泡）就自动退回只读态。
+  final ValueNotifier<bool> editing = ValueNotifier(false);
+
   String get text => controller.text.trim();
 
   void _handleFocus() {
-    if (!focusNode.hasFocus) onBlur?.call();
+    if (!focusNode.hasFocus) {
+      editing.value = false;
+      onBlur?.call();
+    }
   }
 
   void dispose() {
     focusNode.removeListener(_handleFocus);
     focusNode.dispose();
     controller.dispose();
+    editing.dispose();
   }
 }
 
@@ -593,12 +604,20 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       date: formatYmd(now),
       onBlur: () => _commitTyping(),
     );
+    // 新增就该能直接写：直接进输入态（气泡平时是只读文本）。
+    draft.editing.value = true;
     setState(() {
       // 新日期在上、旧日期在下。
       _reviews = [draft, ..._reviews];
       _reviewsExpanded = true;
     });
     _persist();
+    // 新增就该能直接写：等这一帧把气泡挂上去再抢焦点，
+    // EditableText 拿到焦点后会自动把它滚进可视区。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || draft.focusNode.context == null) return;
+      draft.focusNode.requestFocus();
+    });
   }
 
   void _deleteReview(_ReviewDraft draft) {
@@ -752,8 +771,12 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   }
 
   /// 文本失焦：标记结束并立刻写库（评分顺带归一化显示）。
+  ///
+  /// 没改过就什么都不做 —— 现在点一下气泡再点空白处也会走失焦，
+  /// 没必要为「只看了一眼」写一次库、跑一次同步。
   void _commitTyping({bool rating = false}) {
-    if (_dirty) setState(() => _dirty = false);
+    if (!_dirty) return;
+    setState(() => _dirty = false);
     _persist(normalizeRating: rating);
   }
 
@@ -813,7 +836,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final pick = await showAnimePickDialog(
       context,
       title: '重新映射到番剧',
-      showLocalTab: false,
       currentId: entry.bangumiId > 0 ? entry.bangumiId : null,
       isAdded: (id) {
         final exist = LibraryStore.instance.animeByBangumiId(id);
@@ -822,7 +844,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     );
     if (pick == null || !mounted) return;
     final item = pick.anime;
-    if (item == null) return;
     final sameTarget = item.id == entry.bangumiId;
     final duplicate = LibraryStore.instance.animeByBangumiId(item.id);
     if (duplicate != null && duplicate.key != entry.key) {
@@ -1262,44 +1283,46 @@ class _RightPane extends StatelessWidget {
             children: [
               Text('我的记录', style: theme.textTheme.titleMedium),
               const SizedBox(height: 10),
-              // 状态：只显示当前一个胶囊，点开下拉菜单按指定顺序选。
+              // 状态胶囊与「个人评分」同一行：胶囊在左，评分整体靠右，
+              // 输入框按「0.0 ~ 10.0」收窄（原来 120 太宽），高度与胶囊齐平。
               // 菜单与顶部收藏按钮同一套（KazumiMenuButton + KazumiMenuItem）。
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: 1,
-                child: KazumiMenuButton(
-                  builder: (context, toggle) => Tooltip(
-                    message: '选择状态',
-                    child: _StatusPill(
-                      label: status.label,
-                      selected: true,
-                      icon: _statusIcon(status),
-                      onTap: toggle,
-                    ),
-                  ),
-                  menuChildren: [
-                    for (final item in AnimeStatus.values)
-                      KazumiMenuItem(
-                        label: item.label,
-                        leadingIcon: Icon(_statusIcon(item), size: 18),
-                        selected: item == status,
-                        onPressed: () => onStatus(item),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
               Row(
                 children: [
+                  KazumiMenuButton(
+                    builder: (context, toggle) => Tooltip(
+                      message: '选择状态',
+                      child: _StatusPill(
+                        label: status.label,
+                        selected: true,
+                        icon: _statusIcon(status),
+                        onTap: toggle,
+                      ),
+                    ),
+                    menuChildren: [
+                      for (final item in AnimeStatus.values)
+                        KazumiMenuItem(
+                          label: item.label,
+                          leadingIcon: Icon(_statusIcon(item), size: 18),
+                          selected: item == status,
+                          onPressed: () => onStatus(item),
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
                   Text('个人评分', style: theme.textTheme.labelLarge),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   SizedBox(
-                    width: 120,
+                    width: 72,
                     child: TextField(
                       controller: ratingController,
                       focusNode: ratingFocus,
-                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                      // 只清自己。原来写的是 FocusScope.of(context).unfocus()，
+                      // 会把整个焦点域一起清掉 —— 点简评气泡时，这一句可能
+                      // 把气泡刚拿到的焦点也顶掉，表现就是「点气泡没反应」。
+                      onTapOutside: (_) => ratingFocus.unfocus(),
                       onChanged: onRatingChanged,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -1316,6 +1339,12 @@ class _RightPane extends StatelessWidget {
                       ],
                       decoration: const InputDecoration(
                         isDense: true,
+                        // 上下留白从 6 加到 9，框高约 40：之前 6 时字几乎顶到
+                        // 上下边框，看着太矮。
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 9,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.all(Radius.circular(12)),
                         ),
@@ -1506,10 +1535,37 @@ class _ReviewBubbleTile extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onEdit;
 
+  /// 把光标放到文本末尾并聚焦。
+  ///
+  /// 只有「修改」会进来：那是点菜单触发的，TextField 自己收不到 tap，
+  /// 不会设置选区，所以这里主动把光标挪到末尾。
+  void _focusField() {
+    final node = draft.focusNode;
+    if (node.context == null) return;
+    draft.controller.selection = TextSelection.collapsed(
+      offset: draft.controller.text.length,
+    );
+    node.requestFocus();
+  }
+
+  /// 「修改」：切成输入框、光标落到末尾并聚焦。
+  ///
+  /// 等菜单关完再抢焦点 —— 菜单收起时会把焦点还给触发它的那个按钮，
+  /// 同步 requestFocus 会被它顶掉。`MenuAnchor` 下关闭通常在同一帧完成，
+  /// 但各平台恢复焦点的时机不完全一致，postFrame 更稳。
+  void _beginEdit() {
+    draft.editing.value = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 气泡可能已被移出列表（controller 随之 dispose），先看它还在不在。
+      _focusField();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final style = theme.textTheme.bodyMedium;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1522,15 +1578,31 @@ class _ReviewBubbleTile extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            IconButton(
-              tooltip: '删除这条简评',
-              visualDensity: VisualDensity.compact,
-              iconSize: 14,
-              onPressed: onDelete,
-              icon: const Icon(Icons.close_rounded),
+            // 项目规范里三点菜单一律走 KazumiMoreButton（禁止直接用
+            // PopupMenuButton）。size 默认 40、自带最小 48 点击区，行内用
+            // 28，否则这一行会白撑高一截、和下面气泡之间空出很大一块。
+            KazumiMoreButton(
+              size: 28,
+              iconSize: 18,
+              menuChildren: [
+                KazumiMenuItem(
+                  label: '修改',
+                  leadingIcon: const Icon(Icons.edit_outlined, size: 16),
+                  onPressed: _beginEdit,
+                ),
+                KazumiMenuItem(
+                  label: '删除',
+                  leadingIcon: const Icon(Icons.delete_outline, size: 16),
+                  destructive: true,
+                  onPressed: onDelete,
+                ),
+              ],
             ),
           ],
         ),
+        // 气泡平时是只读文本：要改只能走右上角三点的「修改」，或刚点加号
+        // 新增时自动进输入态。点气泡本身**不做任何事** —— 这是需求定的入口，
+        // 别在外面再包一层可点击的 GestureDetector。
         Container(
           margin: const EdgeInsets.only(top: 2),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1538,21 +1610,37 @@ class _ReviewBubbleTile extends StatelessWidget {
             color: colors.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: TextField(
-            controller: draft.controller,
-            focusNode: draft.focusNode,
-            onChanged: (_) => onEdit(),
-            minLines: 1,
-            maxLines: null,
-            style: theme.textTheme.bodyMedium,
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '写点什么…',
-              hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-              border: InputBorder.none,
-            ),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: draft.editing,
+            builder: (context, editing, _) {
+              if (!editing) {
+                final empty = draft.controller.text.isEmpty;
+                return Text(
+                  empty ? '写点什么…' : draft.controller.text,
+                  style: empty
+                      ? style?.copyWith(color: colors.onSurfaceVariant)
+                      : style,
+                );
+              }
+              return TextField(
+                controller: draft.controller,
+                focusNode: draft.focusNode,
+                autofocus: true,
+                onChanged: (_) => onEdit(),
+                // 点到气泡以外的任何地方都失焦；失焦会走 _ReviewDraft 的
+                // onBlur → 退出输入态 + 自动保存。移动端默认不这么做，必须显式写。
+                onTapOutside: (_) => draft.focusNode.unfocus(),
+                minLines: 1,
+                maxLines: null,
+                style: style,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: '写点什么…',
+                  hintStyle: style?.copyWith(color: colors.onSurfaceVariant),
+                  border: InputBorder.none,
+                ),
+              );
+            },
           ),
         ),
       ],

@@ -167,8 +167,6 @@ class WidgetStore extends ChangeNotifier {
     TierItem item,
     Map<String, String> memo,
   ) async {
-    // 用户自己选的图本来就在本机，不碰。
-    if (item.isLocal) return item;
     final url = item.imageUrl.trim();
     if (url.isEmpty) return item;
     final path = item.imagePath.trim();

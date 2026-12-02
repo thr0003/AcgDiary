@@ -1,7 +1,7 @@
 name: acg_diary
 description: "看番日记 - 个人番剧资料库与独立日记本（基于 Kazumi 修改）"
 publish_to: "none"
-version: 1.0.0-alpha+1
+version: 1.0.0-alpha+2
 
 environment:
   sdk: ">=3.10.0 <4.0.0"

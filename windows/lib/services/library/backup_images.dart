@@ -15,10 +15,11 @@ import 'package:acg_diary/services/storage/cover_paths.dart';
 /// - **旧 JSON**（`images: 文件名 → base64`）：只用于读老备份，不再产出。
 ///
 /// 打不打图片看文件名前缀，跟「图片是不是用户自己的东西」对齐：
-/// - `diary_` / `local_`，以及遗留的 `tier_` / `award_`：**用户自己加的图**
-///   （日记配图、小组件里自选的图），默认导出必带；
-/// - `cover_`：从网络抓下来又存到本地的封面副本，属于可重下的缓存，
-///   只有「连封面缓存」那次导出、以及导入还原时才带上。
+/// - `diary_`：**日记配图**（全软件唯一用户自己加的图），默认导出必带；
+/// - `tier_` / `award_` / `cover_`：从网络抓下来又存到本地的封面副本，
+///   属于可重下的缓存，只有「连封面缓存」那次导出、以及导入还原时才带上。
+///
+/// 早先还有个 `local_`（盘点里本地选图的副本），该功能已删，这里不再认它。
 class BackupImages {
   BackupImages._();
 
@@ -32,8 +33,8 @@ class BackupImages {
   static bool isPackable(String path, {required bool includeCache}) {
     if (path.trim().isEmpty) return false;
     final name = p.basename(path).toLowerCase();
-    // 用户自己加的图：always 打包。
-    if (name.startsWith('diary_') || name.startsWith('local_')) return true;
+    // 日记配图：always 打包。
+    if (name.startsWith('diary_')) return true;
     // 私有目录里的副本：打包图片时一并带。
     if (includeCache &&
         (name.startsWith('tier_') ||

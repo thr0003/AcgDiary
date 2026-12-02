@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -10,7 +9,6 @@ import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/widgets/award_project.dart';
-import 'package:acg_diary/pages/widgets/widget_anime_picker.dart';
 import 'package:acg_diary/pages/widgets/widget_cover_tile.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/widget_store.dart';
@@ -66,7 +64,7 @@ class _AwardEditPageState extends State<AwardEditPage> {
     _commit(project.copyWith(awards: awards));
   }
 
-  /// 点整行：未填=添加，已填=替换。搜索番剧 / 本地图片两个 tab。
+  /// 点整行：未填=添加，已填=替换。弹出 Bangumi 搜索列表选番。
   Future<void> _pickWinner(int index) async {
     final project = _project;
     if (project == null || _sorting) return;
@@ -83,23 +81,14 @@ class _AwardEditPageState extends State<AwardEditPage> {
     );
     if (pick == null || !mounted) return;
 
-    String coverPath = '';
-    String coverUrl = '';
-    String animeTitle = '';
-    int bangumiId = 0;
-    if (pick.anime != null) {
-      final item = pick.anime!;
-      coverUrl = item.images['large'] ?? item.images['common'] ?? '';
-      coverPath = await WidgetCoverService.cacheRemote(
-        coverUrl,
-        prefix: 'award',
-      );
-      animeTitle = item.nameCn.trim().isEmpty ? item.name : item.nameCn;
-      bangumiId = item.id;
-    } else if (pick.localPath != null) {
-      coverPath = pick.localPath!;
-      // 本地图片没有番剧名：留空。
-    }
+    final item = pick.anime;
+    final coverUrl = item.images['large'] ?? item.images['common'] ?? '';
+    final coverPath = await WidgetCoverService.cacheRemote(
+      coverUrl,
+      prefix: 'award',
+    );
+    final animeTitle = item.nameCn.trim().isEmpty ? item.name : item.nameCn;
+    final bangumiId = item.id;
     if (!mounted) return;
     final current = _project;
     if (current == null) return;
@@ -466,15 +455,17 @@ class _AwardRow extends StatelessWidget {
   }
 }
 
-/// 添加/替换弹窗的返回值：二选一。
+/// 选番弹窗的返回值。
+///
+/// 只能是一条 Bangumi 条目：本软件的「导入本地图片」只留给日记，
+/// 盘点里的封面一律走 Bangumi（原来那个「本地图片」tab 已删）。
 class _WinnerPick {
-  const _WinnerPick({this.anime, this.localPath});
+  const _WinnerPick({required this.anime});
 
-  final BangumiItem? anime;
-  final String? localPath;
+  final BangumiItem anime;
 }
 
-/// 选得奖番剧：搜索番剧 / 本地图片两个 tab。
+/// 选得奖番剧的弹窗：纯搜索列表，点一下即选中。
 class WinnerPickerDialog extends StatefulWidget {
   const WinnerPickerDialog({
     super.key,
@@ -489,22 +480,18 @@ class WinnerPickerDialog extends StatefulWidget {
   State<WinnerPickerDialog> createState() => _WinnerPickerDialogState();
 }
 
-class _WinnerPickerDialogState extends State<WinnerPickerDialog>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+class _WinnerPickerDialogState extends State<WinnerPickerDialog> {
   final TextEditingController _controller = TextEditingController();
   List<BangumiItem> _results = const [];
   bool _loading = false;
   bool _searched = false;
   String _lastKeyword = '';
   Timer? _debounce;
-  String? _localPath;
 
   @override
   void dispose() {
     _debounce?.cancel();
     _controller.dispose();
-    _tabs.dispose();
     super.dispose();
   }
 
@@ -544,28 +531,9 @@ class _WinnerPickerDialogState extends State<WinnerPickerDialog>
     });
   }
 
-  Future<void> _pickLocal() async {
-    final path = await pickLocalImagePath();
-    if (path == null || !mounted) return;
-    setState(() => _localPath = path);
-  }
-
-  Future<void> _confirmLocal() async {
-    final path = _localPath;
-    if (path == null) return;
-    final copied = await WidgetCoverService.copyLocalImage(path);
-    if (!mounted) return;
-    if (copied.isEmpty) {
-      KazumiDialog.showToast(message: '复制图片失败');
-      return;
-    }
-    Navigator.of(context).pop(_WinnerPick(localPath: copied));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final height = (MediaQuery.sizeOf(context).height * 0.7).clamp(
       340.0,
       540.0,
@@ -600,17 +568,7 @@ class _WinnerPickerDialogState extends State<WinnerPickerDialog>
                 ],
               ),
             ),
-            TabBar(
-              controller: _tabs,
-              labelColor: colors.primary,
-              tabs: const [Tab(text: '搜索番剧'), Tab(text: '本地图片')],
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [_buildSearchTab(theme), _buildLocalTab(theme)],
-              ),
-            ),
+            Expanded(child: _buildSearchTab(theme)),
           ],
         ),
       ),
@@ -698,58 +656,6 @@ class _WinnerPickerDialogState extends State<WinnerPickerDialog>
                         ),
         ),
       ],
-    );
-  }
-
-  Widget _buildLocalTab(ThemeData theme) {
-    final colors = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        children: [
-          const Spacer(),
-          GestureDetector(
-            onTap: _pickLocal,
-            child: Container(
-              width: 140,
-              height: 186,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.outlineVariant),
-                image: _localPath == null
-                    ? null
-                    : DecorationImage(
-                        image: FileImage(File(_localPath!)),
-                        fit: BoxFit.cover,
-                      ),
-              ),
-              child: _localPath == null
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.add_photo_alternate_outlined,
-                          size: 30,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 8),
-                        Text('选择图片', style: theme.textTheme.bodySmall),
-                      ],
-                    )
-                  : null,
-            ),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _localPath == null ? null : _confirmLocal,
-              child: const Text('确定'),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

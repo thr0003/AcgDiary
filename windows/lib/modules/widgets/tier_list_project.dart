@@ -2,19 +2,14 @@ import 'dart:convert';
 
 import 'package:hive_ce/hive.dart';
 
-/// 备选池 / 档位里的一张卡片来自哪里。
-enum TierItemKind {
-  /// Bangumi 搜索选来的番剧（不写数据库档案，只留封面缓存）。
-  anime,
-
-  /// 用户本地选的图片，已复制进私有目录。
-  local,
-}
-
 /// 从夯到拉里的一张卡片。
 ///
 /// [imagePath] 是应用私有目录里的封面副本（持久化，离线也能显示）；
 /// [imageUrl] 留着做兜底：缓存文件被清掉时还能回网络取一次。
+///
+/// 原来还有一个 `kind` 字段区分「Bangumi 选来的」和「本地选图」，本地选图
+/// 入口已按需求删除（只有日记能导入本地图片），现在条目一律来自 Bangumi，
+/// 这个字段连同对应的枚举一起删了。
 class TierItem {
   const TierItem({
     required this.id,
@@ -22,7 +17,6 @@ class TierItem {
     this.imagePath = '',
     this.imageUrl = '',
     this.bangumiId = 0,
-    this.kind = TierItemKind.anime,
   });
 
   final String id;
@@ -30,9 +24,6 @@ class TierItem {
   final String imagePath;
   final String imageUrl;
   final int bangumiId;
-  final TierItemKind kind;
-
-  bool get isLocal => kind == TierItemKind.local;
 
   TierItem copyWith({String? title, String? imagePath, String? imageUrl}) {
     return TierItem(
@@ -41,7 +32,6 @@ class TierItem {
       imagePath: imagePath ?? this.imagePath,
       imageUrl: imageUrl ?? this.imageUrl,
       bangumiId: bangumiId,
-      kind: kind,
     );
   }
 
@@ -51,7 +41,6 @@ class TierItem {
         'imagePath': imagePath,
         'imageUrl': imageUrl,
         'bangumiId': bangumiId,
-        'kind': kind.name,
       };
 
   factory TierItem.fromJson(Map<String, dynamic> json) {
@@ -63,9 +52,6 @@ class TierItem {
       bangumiId: json['bangumiId'] is num
           ? (json['bangumiId'] as num).toInt()
           : int.tryParse('${json['bangumiId']}') ?? 0,
-      kind: json['kind'] == TierItemKind.local.name
-          ? TierItemKind.local
-          : TierItemKind.anime,
     );
   }
 }

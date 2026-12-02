@@ -9,10 +9,13 @@ import 'package:acg_diary/services/storage/app_paths.dart';
 /// 盘点类作品（从夯到拉 / 最佳盘点）的封面缓存。
 ///
 /// 铁律：数据库已入库番剧缓存；年鉴临时浏览不缓存；**盘点里的番剧要缓存**
-/// （持久作品的一部分，否则离线裂图、导出海报无图）；本地自选图片复制进私有目录。
+/// （持久作品的一部分，否则离线裂图、导出海报无图）。
 ///
 /// 这里统一用应用自己的 `ProxyAwareImageCacheManager` 拉图（走应用内代理 / ECH），
 /// 再把文件复制到 `%APPDATA%\AcgDiary\widget_covers`，不引用原路径、不依赖缓存过期。
+///
+/// 只有网络封面：盘点里的条目一律来自 Bangumi 搜索（本地选图入口已按需求删除），
+/// 原来那个 `copyLocalImage` 也一起删了。
 class WidgetCoverService {
   WidgetCoverService._();
 
@@ -49,24 +52,6 @@ class WidgetCoverService {
       return target;
     } catch (e) {
       KazumiLogger().w('Widgets: 缓存封面失败 $trimmed', error: e);
-      return '';
-    }
-  }
-
-  /// 本地选图 → 私有目录副本（不引用原路径，防原文件被移走后裂图）。
-  static Future<String> copyLocalImage(String source) async {
-    if (source.trim().isEmpty) return '';
-    try {
-      final dir = await _coverDir();
-      final ext = p.extension(source);
-      final target =
-          '${dir.path}${Platform.pathSeparator}'
-          'local_${DateTime.now().microsecondsSinceEpoch}'
-          '${ext.isEmpty ? '.png' : ext}';
-      await File(source).copy(target);
-      return target;
-    } catch (e) {
-      KazumiLogger().w('Widgets: 复制本地图片失败 $source', error: e);
       return '';
     }
   }
