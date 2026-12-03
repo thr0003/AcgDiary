@@ -17,6 +17,7 @@ import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_pick_dialog.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
+import 'package:acg_diary/pages/plan/add_to_plan_dialog.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
@@ -1001,9 +1002,10 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
             scrolledUnderElevation: 0,
             backgroundColor: Theme.of(context).colorScheme.surface,
             // 和 Bangumi 详情页用同一张 300 高的信息卡：kToolbarHeight + 8 的上边距
-            // + 卡片 300 + 底部 16 留白。
-            expandedHeight: kToolbarHeight + 8 + 300 + 16,
-            title: Text(entry.displayTitle, overflow: TextOverflow.ellipsis),
+            // + 卡片 300 + 底部留白 4（原来 16，用户要求「下方板块上移一点」）。
+            expandedHeight: kToolbarHeight + 8 + 300 + 4,
+            // 顶栏不放番剧名：下面那张信息卡顶部就是同一个名字，重复了一遍。
+            // 收起后顶栏只留返回键和三点菜单。
             leading: IconButton(
               onPressed: () => context.maybePop(),
               icon: const Icon(Icons.arrow_back),
@@ -1028,6 +1030,14 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                     label: '重新获取番剧信息',
                     leadingIcon: const Icon(Icons.refresh, size: 18),
                     onPressed: _refreshInfo,
+                  ),
+                  KazumiMenuItem(
+                    label: '添加到计划',
+                    leadingIcon: const Icon(
+                      Icons.playlist_add_rounded,
+                      size: 18,
+                    ),
+                    onPressed: () => showAddToPlanDialog(context, entry.key),
                   ),
                   const KazumiMenuDivider(),
                   KazumiMenuItem(
@@ -1055,7 +1065,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                         16,
                         kToolbarHeight + 8,
                         16,
-                        16,
+                        4,
                       ),
                       // 直接复用 Bangumi 详情页那张信息卡，只关掉底部按钮区
                       // （数据库页自己就是编辑页，不该出现追番 / 跳转入口）。
@@ -1147,7 +1157,8 @@ IconData _statusIcon(AnimeStatus status) => switch (status) {
       AnimeStatus.watching => Icons.play_circle_outline,
       AnimeStatus.wantToWatch => Icons.star_rounded,
       AnimeStatus.watched => Icons.done,
-      AnimeStatus.upcoming => Icons.schedule_rounded,
+      AnimeStatus.paused => Icons.pause_circle_outline,
+      AnimeStatus.dropped => Icons.block,
     };
 
 /// 状态胶囊：图标 + 文字，点开下拉菜单换状态。
@@ -1633,8 +1644,12 @@ class _ReviewBubbleTile extends StatelessWidget {
                 minLines: 1,
                 maxLines: null,
                 style: style,
+                // `isCollapsed` 而不是 `isDense`：isDense 仍留 8dp 上下内边距，
+                // 气泡一进输入态就长高 8dp、文字整体往下坠（用户 2026-12-03 报的
+                // 「编辑简评气泡时大小也保持不变」）。isCollapsed 把 contentPadding
+                // 收成 0，量出来和只读那行 Text 一样高，切进切出气泡纹丝不动。
                 decoration: InputDecoration(
-                  isDense: true,
+                  isCollapsed: true,
                   hintText: '写点什么…',
                   hintStyle: style?.copyWith(color: colors.onSurfaceVariant),
                   border: InputBorder.none,

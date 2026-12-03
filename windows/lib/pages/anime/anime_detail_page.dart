@@ -17,6 +17,7 @@ import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_pick_dialog.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
+import 'package:acg_diary/pages/plan/add_to_plan_dialog.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/utils/kf_date.dart';
@@ -993,6 +994,11 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                 leadingIcon: const Icon(Icons.refresh, size: 18),
                 onPressed: _refreshInfo,
               ),
+              KazumiMenuItem(
+                label: '添加到计划',
+                leadingIcon: const Icon(Icons.playlist_add_rounded, size: 18),
+                onPressed: () => showAddToPlanDialog(context, entry.key),
+              ),
               const KazumiMenuDivider(),
               KazumiMenuItem(
                 label: '删除这条档案',
@@ -1234,7 +1240,8 @@ IconData _statusIcon(AnimeStatus status) => switch (status) {
       AnimeStatus.watching => Icons.play_circle_outline,
       AnimeStatus.wantToWatch => Icons.star_rounded,
       AnimeStatus.watched => Icons.done,
-      AnimeStatus.upcoming => Icons.schedule_rounded,
+      AnimeStatus.paused => Icons.pause_circle_outline,
+      AnimeStatus.dropped => Icons.block,
     };
 
 /// 状态胶囊：图标 + 文字，点开下拉菜单换状态。
@@ -1775,8 +1782,12 @@ class _ReviewBubbleTile extends StatelessWidget {
                 minLines: 1,
                 maxLines: null,
                 style: style,
+                // `isCollapsed` 而不是 `isDense`：isDense 仍留 8dp 上下内边距，
+                // 气泡一进输入态就长高 8dp、文字整体往下坠（用户 2026-12-03 报的
+                // 「编辑简评气泡时大小也保持不变」）。isCollapsed 把 contentPadding
+                // 收成 0，量出来和只读那行 Text 一样高，切进切出气泡纹丝不动。
                 decoration: InputDecoration(
-                  isDense: true,
+                  isCollapsed: true,
                   hintText: '写点什么…',
                   hintStyle: style?.copyWith(color: colors.onSurfaceVariant),
                   border: InputBorder.none,

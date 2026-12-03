@@ -23,6 +23,7 @@ import 'package:acg_diary/utils/device.dart';
 /// - 桌面：滚轮以指针为锚点缩放、按住左键拖动平移、双击 1x↔2.5x、
 ///   点左右箭头（或键盘 ←/→）翻页、左上角叉号 / Esc 退出、
 ///   右键菜单（保存 / 复制路径）。桌面单击不退出：拖动平移太容易误触。
+/// - 两端顶栏都常驻「保存」按钮（2026-12-03 统一，取代手机端原来的长按保存）。
 class DiaryImageGrid extends StatelessWidget {
   const DiaryImageGrid({
     super.key,
@@ -256,7 +257,7 @@ class DiaryImageTile extends StatelessWidget {
   }
 }
 
-/// 全屏看图：左右翻页、可缩放、长按 / 右键保存。
+/// 全屏看图：左右翻页、可缩放、顶栏常驻「保存」。
 class DiaryImageViewer extends StatefulWidget {
   const DiaryImageViewer({
     super.key,
@@ -590,41 +591,68 @@ class _DiaryImageViewerState extends State<DiaryImageViewer> {
           ),
         ],
 
-        // 左上角关闭（叉号）：桌面端也是主要退出方式。
+        // 顶部一行：左边「关闭」，右边「保存 + 页码」。
+        // 保存改成顶栏常驻的文字按钮（用户 2026-12-03 定，双端统一）：以前手机要
+        // 长按、桌面要右键，藏得太深；现在「保存」两个字一直挂着，点一下就行。
+        // 位置也按用户的习惯放在右手边（页码左边）—— 右手拇指够得着，也不挡画面。
         Positioned(
           top: 0,
           left: 0,
+          right: 0,
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: _circleButton(
-                icon: Icons.close,
-                tooltip: '关闭',
-                onPressed: () => Navigator.of(context).pop(),
+              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+              child: Row(
+                children: [
+                  _circleButton(
+                    icon: Icons.close,
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  const Spacer(),
+                  _saveButton(),
+                  if (total > 1) ...[
+                    const SizedBox(width: 12),
+                    Text(
+                      '${_index + 1} / $total',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
         ),
+      ],
+    );
+  }
 
-        if (total > 1)
-          Positioned(
-            top: 0,
-            right: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 20, 20, 0),
-                child: Text(
-                  '${_index + 1} / $total',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
+  /// 顶栏常驻的「保存」：黑底上的半透明胶囊，和页码同一行同一高度、在它左边。
+  ///
+  /// 保存中把字变淡并拒绝重复点击，**文字不变**（换成「保存中…」会让胶囊忽宽忽窄）。
+  Widget _saveButton() {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _saving ? null : () => _save(_index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(
+            '保存',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: _saving ? 0.45 : 0.92),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -679,8 +707,8 @@ class _DiaryImageViewerState extends State<DiaryImageViewer> {
       onTap: () => _onPageTap(index),
       onDoubleTapDown: (details) => _rememberDoubleTap(details.globalPosition),
       onDoubleTap: () => _toggleZoom(index),
-      // 桌面上按住左键多半是要拖动平移，长按保存只在手机端留着。
-      onLongPress: _desktop ? null : () => _save(index),
+      // 桌面上按住左键多半是要拖动平移，桌面端不接长按。
+      // 手机端原来长按即保存，现在统一走顶栏那颗常驻「保存」（用户 2026-12-03 定）。
       onSecondaryTapUp: (details) =>
           _onSecondaryTap(details.globalPosition, index),
       child: InteractiveViewer(

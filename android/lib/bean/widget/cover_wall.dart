@@ -93,12 +93,16 @@ class CoverWall extends StatelessWidget {
     super.key,
     required this.itemCount,
     required this.itemBuilder,
+    this.controller,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 96),
   });
 
   final int itemCount;
   final Widget Function(BuildContext context, int index, CoverWallMetrics metrics)
   itemBuilder;
+
+  /// 传了就用同一个控制器，方便调用方记住 / 恢复滚动位置。
+  final ScrollController? controller;
   final EdgeInsets padding;
 
   @override
@@ -109,6 +113,7 @@ class CoverWall extends StatelessWidget {
           constraints.maxWidth - padding.horizontal,
         );
         return GridView.builder(
+          controller: controller,
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: metrics.columns,

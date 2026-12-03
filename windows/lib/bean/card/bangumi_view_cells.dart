@@ -150,9 +150,17 @@ class BangumiCardTile extends StatelessWidget {
   final BangumiItem item;
   final VoidCallback onTap;
 
-  static const double _titleFontSize = 12;
+  static const double _titleFontSize = 13.5;
   static const double _titleHeight = 1.3;
   static const double _titleLineBox = _titleFontSize * _titleHeight;
+
+  /// 封面宽 = 高 × 该系数。原来是 2/3（≈0.667，标准竖版海报），
+  /// 2026-12-03 用户要「图片再大一点」，放宽到 0.72：同一高度下再宽 8%，
+  /// 海报按 `BoxFit.cover` 裁掉一点点上下边，不拉伸。
+  static const double _coverWidthFactor = 0.72;
+
+  static const double _coverInset = 4;
+  static const double _coverInsetTotal = _coverInset * 2;
 
   @override
   Widget build(BuildContext context) {
@@ -166,21 +174,23 @@ class BangumiCardTile extends StatelessWidget {
         onTap: onTap,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final coverHeight = (constraints.maxHeight - 16).clamp(
+            // 上下各留 4（8 → 6 → 4）：与数据库「卡片」视图同一套留白，
+            // 封面跟着放大一圈（用户 2026-12-03：「封面/图片再大一点」）。
+            final coverHeight = (constraints.maxHeight - _coverInsetTotal).clamp(
               0.0,
               double.infinity,
             );
             final titleLines = (coverHeight / _titleLineBox).floor().clamp(1, 3);
             final url = bangumiCoverUrl(item);
             return Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(_coverInset),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: SizedBox(
-                      width: coverHeight * 2 / 3,
+                      width: coverHeight * _coverWidthFactor,
                       child: url.trim().isEmpty
                           ? ColoredBox(
                               color: colors.surfaceContainerHigh,
@@ -192,30 +202,34 @@ class BangumiCardTile extends StatelessWidget {
                             )
                           : NetworkImgLayer(
                               src: url,
-                              width: coverHeight * 2 / 3,
+                              width: coverHeight * _coverWidthFactor,
                               height: coverHeight,
                               fit: BoxFit.cover,
                               borderRadius: BorderRadius.zero,
                             ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: Text(
-                        bangumiDisplayTitle(item),
-                        maxLines: titleLines,
-                        overflow: TextOverflow.ellipsis,
-                        strutStyle: const StrutStyle(
-                          fontSize: _titleFontSize,
-                          height: _titleHeight,
-                          forceStrutHeight: true,
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: _titleFontSize,
-                          height: _titleHeight,
-                          fontWeight: FontWeight.w600,
+                    // 标题顶部对齐、整体再下移 4：与数据库卡片完全一致。
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          bangumiDisplayTitle(item),
+                          maxLines: titleLines,
+                          overflow: TextOverflow.ellipsis,
+                          strutStyle: const StrutStyle(
+                            fontSize: _titleFontSize,
+                            height: _titleHeight,
+                            forceStrutHeight: true,
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: _titleFontSize,
+                            height: _titleHeight,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),

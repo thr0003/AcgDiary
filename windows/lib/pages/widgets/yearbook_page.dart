@@ -310,8 +310,16 @@ class _YearbookPageState extends State<YearbookPage> {
     return PopupMenuButton<_YearbookView>(
       tooltip: '切换视图：${_view.label}',
       position: PopupMenuPosition.under,
-      initialValue: _view,
+      // 不传 initialValue：一旦和某个 item 的 value 相同，PopupMenuItem 会给自己
+      // 涂一块直角高亮（面板圆角盖不住的那个矩形）。当前项由行尾的对勾表示。
+      // 底色 / 圆角 / 阴影与年份菜单保持同一套，别一个圆一个方。
+      elevation: 8,
+      shadowColor: colors.shadow.withValues(alpha: 0.4),
+      color: colors.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       borderRadius: BorderRadius.circular(16),
+      // 让菜单按圆角裁剪：item 的 hover / 按下高亮是矩形，不裁会顶出圆角。
+      clipBehavior: Clip.antiAlias,
       onSelected: (view) {
         if (view == _view) return;
         setState(() => _view = view);

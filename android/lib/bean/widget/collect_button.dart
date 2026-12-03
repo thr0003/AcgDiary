@@ -40,11 +40,13 @@ class CollectButton extends StatefulWidget {
 }
 
 class _CollectButtonState extends State<CollectButton> {
+  /// 「添加到数据库」时的状态顺序。放进来的都是「以后要看」的四种，
+  /// 不含「抛弃」—— 刚加进库就说不要了，直接不加即可。
   static const _addOrder = [
     AnimeStatus.watching,
     AnimeStatus.wantToWatch,
     AnimeStatus.watched,
-    AnimeStatus.upcoming,
+    AnimeStatus.paused,
   ];
 
   AnimeEntry? get _entry =>
@@ -72,7 +74,8 @@ class _CollectButtonState extends State<CollectButton> {
       AnimeStatus.watching => Icons.play_circle_outline,
       AnimeStatus.wantToWatch => Icons.star_rounded,
       AnimeStatus.watched => Icons.done,
-      AnimeStatus.upcoming => Icons.schedule_rounded,
+      AnimeStatus.paused => Icons.pause_circle_outline,
+      AnimeStatus.dropped => Icons.block,
     };
   }
 

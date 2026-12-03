@@ -72,20 +72,6 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     GStorage.putSetting(AppSettings.planReversed, _reversed);
   }
 
-  /// 列显隐菜单里的一项：勾上即显示，点一次菜单不关，可以连着勾几列。
-  Widget _columnMenuItem(String key, String label) {
-    final on = _columns.contains(key);
-    return MenuItemButton(
-      closeOnActivate: false,
-      onPressed: () => _toggleColumn(key, !on),
-      leadingIcon: Icon(
-        on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-        size: 20,
-      ),
-      child: Text(label),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -216,24 +202,8 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                           : Icons.arrow_downward_rounded,
                     ),
                   ),
-                  // 列显隐：番剧名固定显示，不在菜单里。
-                  KazumiMenuButton(
-                    animated: true,
-                    // 右边缘贴着按钮往下展开；默认是左对齐，会歪到左边去。
-                    style: const MenuStyle(
-                      alignment: AlignmentDirectional.topEnd,
-                    ),
-                    menuChildren: [
-                      _columnMenuItem('cover', '图片'),
-                      _columnMenuItem('air', '放送'),
-                      _columnMenuItem('tags', '标签'),
-                    ],
-                    builder: (context, toggle) => IconButton(
-                      tooltip: '显示哪些列',
-                      onPressed: toggle,
-                      icon: const Icon(Icons.view_column_outlined),
-                    ),
-                  ),
+                  // 「显示哪些列」已经搬到表头右上角的 ⋮（与数据库详细信息表
+                  // 一致），AppBar 这里不再放第二个入口。
                 ],
         ),
         floatingActionButton: _sorting
@@ -254,6 +224,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                 showCover: _showCover,
                 showAir: _showAir,
                 showTags: _showTags,
+                columns: _columns,
+                onToggleColumn: (key) =>
+                    _toggleColumn(key, !_columns.contains(key)),
                 onToggleCover: () => _toggleColumn('cover', !_showCover),
               ),
               Divider(
@@ -313,8 +286,12 @@ const double _planTagMinWidth = 80;
 const double _planTagFloorWidth = 40;
 const double _planTitleMinWidth = 56;
 
-/// 行首固定占位：封面 40 + 右侧 12。
-const double _planCoverSpan = 52;
+/// 行首固定占位：封面 44 + 右侧 12（封面尺寸与数据库详细信息表一致）。
+const double _planCoverSpan = 56;
+
+/// 表头右上角「列开关」按钮的点击区。悬浮在行末那 40 宽的占位里，
+/// 不参与 Row 布局，所以不占任何列宽。
+const double _planMenuSlot = 24;
 
 /// 算好的列宽。表头标题列比数据行宽出封面那 [_planCoverSpan]：表头左边没有
 /// 封面，「标题 + 眼睛」又要永远贴行首，多出来的宽度就落在列内右侧的空白上，
@@ -333,7 +310,8 @@ class _PlanColumns {
     required bool showTags,
     required bool sorting,
   }) {
-    const pad = 32.0; // 行左右各 16
+    // 左 16 / 右 10：右边只留一点，行末那个 ⋮ 才能贴得靠右。
+    const pad = 26.0;
     const drag = 34.0; // 排序模式的拖拽把手
     const more = 40.0; // 行尾「更多」
     final fixed =
@@ -369,6 +347,8 @@ class _PlanTableHeader extends StatelessWidget {
     required this.showCover,
     required this.showAir,
     required this.showTags,
+    required this.columns,
+    required this.onToggleColumn,
     required this.onToggleCover,
   });
 
@@ -376,7 +356,25 @@ class _PlanTableHeader extends StatelessWidget {
   final bool showCover;
   final bool showAir;
   final bool showTags;
+
+  /// 当前显示的列 key（`cover` / `air` / `tags`），用来画菜单里的勾选框。
+  final Set<String> columns;
+  final ValueChanged<String> onToggleColumn;
   final VoidCallback onToggleCover;
+
+  /// 列显隐菜单里的一项：勾上即显示，点一次菜单不关，可以连着勾几列。
+  Widget _columnMenuItem(String key, String label) {
+    final on = columns.contains(key);
+    return MenuItemButton(
+      closeOnActivate: false,
+      onPressed: () => onToggleColumn(key),
+      leadingIcon: Icon(
+        on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+        size: 20,
+      ),
+      child: Text(label),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -395,50 +393,85 @@ class _PlanTableHeader extends StatelessWidget {
           sorting: sorting,
         );
         return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-          // 高度固定：加了眼睛按钮后行高不能随图标大小变，切换图片列时不跳动。
+          padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
+          // 高度固定 40（同数据库详细信息表的表头）：切换图片列时不跳动。
           child: SizedBox(
-            height: 30,
-            child: Row(
+            height: 40,
+            child: Stack(
               children: [
-                // 序号列已经去掉；排序模式下这里只留拖拽把手的宽度。
-                if (sorting) const SizedBox(width: 34),
-                SizedBox(
-                  width: cols.title + (showCover ? _planCoverSpan : 0),
+                // 文字占满整行；列开关按钮叠在右上角，不参与 Row 布局，
+                // 所以不会从「标题 / 放送 / 标签」那里抢走任何宽度。
+                Positioned.fill(
                   child: Row(
                     children: [
-                      Text('标题', style: style),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        tooltip: showCover ? '隐藏图片列' : '显示图片列',
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 24,
-                          height: 24,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: onToggleCover,
-                        icon: Icon(
-                          showCover
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 16,
+                      // 序号列已经去掉；排序模式下这里只留拖拽把手的宽度。
+                      if (sorting) const SizedBox(width: 34),
+                      SizedBox(
+                        width: cols.title + (showCover ? _planCoverSpan : 0),
+                        child: Row(
+                          children: [
+                            Text('标题', style: style),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: showCover ? '隐藏图片列' : '显示图片列',
+                              iconSize: 16,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 24,
+                                height: 24,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: onToggleCover,
+                              icon: Icon(
+                                showCover
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 16,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(width: _planColGap),
+                      if (showAir) ...[
+                        SizedBox(
+                          width: cols.air,
+                          child: Text('放送', style: style),
+                        ),
+                        const SizedBox(width: _planColGap),
+                      ],
+                      if (showTags) ...[
+                        SizedBox(
+                          width: cols.tag,
+                          child: Text('标签', style: style),
+                        ),
+                        const SizedBox(width: _planColGap),
+                      ],
+                      // 行末「更多」的占位：数据行那里有个 40 宽的 ⋮，
+                      // 这份占位让各列和数据行左边缘对齐。
+                      const SizedBox(width: 40),
                     ],
                   ),
                 ),
-                const SizedBox(width: _planColGap),
-                if (showAir) ...[
-                  SizedBox(width: cols.air, child: Text('放送', style: style)),
-                  const SizedBox(width: _planColGap),
-                ],
-                if (showTags) ...[
-                  SizedBox(width: cols.tag, child: Text('标签', style: style)),
-                  const SizedBox(width: _planColGap),
-                ],
-                const SizedBox(width: 40),
+                // 右上角的列开关：点开勾选要显示哪几列，勾一下菜单不关。
+                // 悬浮在行末那个 40 宽的占位里，碰不到任何列标题文字。
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: KazumiMoreButton(
+                      tooltip: '显示哪些列',
+                      size: _planMenuSlot,
+                      iconSize: 16,
+                      menuChildren: [
+                        _columnMenuItem('cover', '图片'),
+                        _columnMenuItem('air', '放送'),
+                        _columnMenuItem('tags', '标签'),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -475,6 +508,9 @@ class _PlanRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final watched = entry.status == AnimeStatus.watched;
+    // 有封面时行高靠 60 高的封面撑着，上下留 8；封面关掉后没有那 60 撑，
+    // 留 10 让两行标题不贴边（与数据库详细信息表的行一致）。
+    final pad = showCover ? 8.0 : 10.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final cols = _PlanColumns.of(
@@ -495,10 +531,7 @@ class _PlanRow extends StatelessWidget {
             child: Opacity(
               opacity: watched ? 0.55 : 1,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
+                padding: EdgeInsets.fromLTRB(16, pad, 10, pad),
                 child: Row(
                   children: [
                     // 序号已去掉，排序模式下只留拖拽把手。
@@ -518,8 +551,8 @@ class _PlanRow extends StatelessWidget {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: SizedBox(
-                          width: 40,
-                          height: 54,
+                          width: 44,
+                          height: 60,
                           child: EntryCover(
                             url: entry.coverSource,
                             placeholderColor: colors.surfaceContainerHighest,
@@ -532,7 +565,9 @@ class _PlanRow extends StatelessWidget {
                       width: cols.title,
                       child: Text(
                         entry.displayTitle,
-                        maxLines: 1,
+                        // 有封面时行高由 60 高的封面撑着，最多三行；封面关掉
+                        // 后没有那 60 撑，收到两行，免得一行占太高。
+                        maxLines: showCover ? 3 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           fontWeight: FontWeight.w500,
@@ -563,27 +598,37 @@ class _PlanRow extends StatelessWidget {
                       const SizedBox(width: _planColGap),
                     ],
                     if (sorting)
+                      // 行末「更多」的槽位固定 40：表头靠它对齐，别随按钮缩。
                       const SizedBox(width: 40)
                     else
                       SizedBox(
                         width: 40,
-                        child: KazumiMoreButton(
-                          menuChildren: [
-                            KazumiMenuItem(
-                              label: '详情页',
-                              onPressed: () => onAction(_PlanRowAction.detail),
-                            ),
-                            KazumiMenuItem(
-                              label: '排序',
-                              onPressed: () => onAction(_PlanRowAction.sort),
-                            ),
-                            const KazumiMenuDivider(),
-                            KazumiMenuItem(
-                              label: '删除',
-                              destructive: true,
-                              onPressed: () => onAction(_PlanRowAction.delete),
-                            ),
-                          ],
+                        // 槽位仍占 40（保证列对齐），按钮缩成 24 并**靠右贴**，
+                        // 图标才真正往右挪一截，和表头那个 ⋮ 落在同一竖线上。
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: KazumiMoreButton(
+                            size: _planMenuSlot,
+                            iconSize: 16,
+                            menuChildren: [
+                              KazumiMenuItem(
+                                label: '详情页',
+                                onPressed: () =>
+                                    onAction(_PlanRowAction.detail),
+                              ),
+                              KazumiMenuItem(
+                                label: '排序',
+                                onPressed: () => onAction(_PlanRowAction.sort),
+                              ),
+                              const KazumiMenuDivider(),
+                              KazumiMenuItem(
+                                label: '删除',
+                                destructive: true,
+                                onPressed: () =>
+                                    onAction(_PlanRowAction.delete),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                   ],

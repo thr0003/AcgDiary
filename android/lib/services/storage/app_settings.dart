@@ -73,6 +73,16 @@ class AppSettings {
     group: SettingGroup.misc,
   );
 
+  /// 详细信息视图显示哪些列：`quarter` / `start` / `finish` / `score` 逗号拼接。
+  ///
+  /// 空串表示还没设置过，由页面给默认值（放送 / 开始看 / 看完，评分列默认关）。
+  /// 标题列固定显示，不参与开关。
+  static const animeDetailColumns = SettingKey<String>(
+    'kf_anime_detail_columns',
+    '',
+    group: SettingGroup.misc,
+  );
+
   /// 计划表显示哪些列：`cover` / `air` / `tags` 逗号拼接。
   ///
   /// 空串表示还没设置过，由页面按平台给默认值（桌面三列全显，安卓不显示

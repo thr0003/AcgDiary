@@ -3,6 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
+import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_sort.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
@@ -14,6 +15,7 @@ import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
 
 class AnimePage extends StatefulWidget {
@@ -31,7 +33,48 @@ class _AnimePageState extends State<AnimePage> {
     GStorage.getSetting(AppSettings.animeView),
   );
   late bool _showCover = GStorage.getSetting(AppSettings.animeDetailShowCover);
+
+  /// 详细信息表显示哪些列（标题列固定显示，不在里面）。存设置，跨启动保留。
+  late final Set<_DetailCol> _detailCols = _initialDetailCols();
   final TextEditingController _search = TextEditingController();
+
+  /// 没存过设置时用老样子：放送 / 开始看 / 看完，评分列默认关。
+  static Set<_DetailCol> _initialDetailCols() {
+    final raw = GStorage.getSetting(AppSettings.animeDetailColumns);
+    if (raw.isEmpty) {
+      return {_DetailCol.quarter, _DetailCol.start, _DetailCol.finish};
+    }
+    final saved = raw.split(',');
+    return {
+      for (final col in _DetailCol.values)
+        if (saved.contains(col.name)) col,
+    };
+  }
+
+  /// 可见列按枚举顺序排，跟菜单里的顺序一致。
+  List<_DetailCol> get _visibleDetailCols => [
+    for (final col in _DetailCol.values)
+      if (_detailCols.contains(col)) col,
+  ];
+
+  void _toggleDetailCol(_DetailCol col) {
+    setState(() {
+      if (!_detailCols.remove(col)) _detailCols.add(col);
+    });
+    GStorage.putSetting(
+      AppSettings.animeDetailColumns,
+      _detailCols.map((col) => col.name).join(','),
+    );
+  }
+
+  /// 三种视图各一个滚动控制器：位置互不干扰，也方便分别记进 [PageMemory]。
+  final ScrollController _gridScroll = ScrollController();
+  final ScrollController _listScroll = ScrollController();
+  final ScrollController _detailScroll = ScrollController();
+
+  /// 当前状态页签在 [PageMemory] 里的键。切走再回来连页签一起复原，
+  /// 否则「上次翻到哪」会落到另一个分类的列表上，位置就没有意义了。
+  static const String _statusMemoryKey = 'anime.status';
   final Set<String> _tagFilter = {};
   bool _tagFilterAll = false;
   bool _syncing = false;
@@ -47,14 +90,80 @@ class _AnimePageState extends State<AnimePage> {
   @override
   void initState() {
     super.initState();
+    _status = _restoreStatus();
+    _gridScroll.addListener(() => _rememberOffset(AnimeView.grid, _gridScroll));
+    _listScroll.addListener(() => _rememberOffset(AnimeView.list, _listScroll));
+    _detailScroll.addListener(
+      () => _rememberOffset(AnimeView.detail, _detailScroll),
+    );
     LibraryStore.instance.addListener(_onChanged);
+    _restoreScrollOffset();
   }
 
   @override
   void dispose() {
     LibraryStore.instance.removeListener(_onChanged);
     _search.dispose();
+    _gridScroll.dispose();
+    _listScroll.dispose();
+    _detailScroll.dispose();
     super.dispose();
+  }
+
+  AnimeStatus? _restoreStatus() {
+    final name = PageMemory.read<String>(_statusMemoryKey);
+    if (name == null) return AnimeStatus.watching;
+    if (name == 'all') return null;
+    for (final status in AnimeStatus.values) {
+      if (status.name == name) return status;
+    }
+    return AnimeStatus.watching;
+  }
+
+  /// 当前视图正在用的滚动控制器。
+  ScrollController get _activeScroll => switch (_view) {
+    AnimeView.grid => _gridScroll,
+    AnimeView.list => _listScroll,
+    AnimeView.detail => _detailScroll,
+  };
+
+  /// 位置按「视图 + 状态页签」分开记：换了分类就该从头看，不该继承旧偏移。
+  String _offsetKey(AnimeView view) =>
+      'anime.${view.name}.${_status?.name ?? 'all'}';
+
+  /// 随时记位置（不能等 dispose：那时控制器已经 detach，取不到 offset）。
+  void _rememberOffset(AnimeView view, ScrollController controller) {
+    if (!controller.hasClients) return;
+    PageMemory.writeOffset(_offsetKey(view), controller.offset);
+  }
+
+  void _restoreScrollOffset() {
+    final saved = PageMemory.readOffset(_offsetKey(_view));
+    if (saved == null) return;
+    var attempts = 0;
+
+    void restore() {
+      if (!mounted) return;
+      final controller = _activeScroll;
+      if (!controller.hasClients ||
+          controller.position.maxScrollExtent <= 0) {
+        if (attempts++ < 3) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+        }
+        return;
+      }
+      controller.jumpTo(
+        saved.clamp(0.0, controller.position.maxScrollExtent),
+      );
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+  }
+
+  /// 换分类 / 换排序 / 改搜索词之后不该还停在中段，直接回顶。
+  void _resetScroll() {
+    final controller = _activeScroll;
+    if (controller.hasClients) controller.jumpTo(0);
   }
 
   void _onChanged() {
@@ -71,21 +180,30 @@ class _AnimePageState extends State<AnimePage> {
   );
 
   Future<void> _setStatus(AnimeStatus? status) async {
+    if (status == _status) return;
     setState(() => _status = status);
+    PageMemory.write(_statusMemoryKey, status?.name ?? 'all');
+    _resetScroll();
   }
 
   Future<void> _setSort(AnimeSort sort) async {
+    if (sort == _sort) return;
     setState(() => _sort = sort);
+    _resetScroll();
     await GStorage.putSetting(AppSettings.animeSort, sort.name);
   }
 
   Future<void> _toggleDirection() async {
     setState(() => _ascending = !_ascending);
+    _resetScroll();
     await GStorage.putSetting(AppSettings.animeSortAscending, _ascending);
   }
 
   Future<void> _setView(AnimeView view) async {
+    if (view == _view) return;
     setState(() => _view = view);
+    // 换视图后是新控制器，等它挂上视口再回顶。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resetScroll());
     await GStorage.putSetting(AppSettings.animeView, view.name);
   }
 
@@ -103,12 +221,6 @@ class _AnimePageState extends State<AnimePage> {
   /// 在搜索结果里点条目进 Bangumi 详情页，用「添加」选状态后才写入数据库。
   void _addAnime() {
     context.pushNamed('/search/');
-  }
-
-  Future<void> _changeStatusOf(AnimeEntry entry, AnimeStatus status) async {
-    await LibraryStore.instance.setAnimeStatus(entry.key, status);
-    if (!mounted) return;
-    KazumiDialog.showToast(message: '已改为「${status.label}」');
   }
 
   Future<void> _sync() async {
@@ -187,7 +299,10 @@ class _AnimePageState extends State<AnimePage> {
                         width: searchWidth,
                         child: TextField(
                           controller: _search,
-                          onChanged: (_) => setState(() {}),
+                          onChanged: (_) {
+                            _resetScroll();
+                            setState(() {});
+                          },
                           decoration: InputDecoration(
                             isDense: true,
                             hintText: '搜索数据库',
@@ -214,14 +329,19 @@ class _AnimePageState extends State<AnimePage> {
                         matchAll: _tagFilterAll,
                         compact: narrow,
                         onToggle: (tag) {
+                          _resetScroll();
                           setState(() {
                             if (!_tagFilter.remove(tag)) _tagFilter.add(tag);
                           });
                         },
                         onMatchAllChanged: (value) {
+                          _resetScroll();
                           setState(() => _tagFilterAll = value);
                         },
-                        onClear: () => setState(_tagFilter.clear),
+                        onClear: () {
+                          _resetScroll();
+                          setState(_tagFilter.clear);
+                        },
                       ),
                       const SizedBox(width: 8),
                       _DirectionPill(
@@ -243,15 +363,17 @@ class _AnimePageState extends State<AnimePage> {
                   : switch (_view) {
                       AnimeView.grid => _CoverWall(
                         entries: entries,
+                        controller: _gridScroll,
                         onTap: _openDetail,
                       ),
                       AnimeView.list => _AnimeList(
                         entries: entries,
+                        controller: _listScroll,
                         onTap: _openDetail,
-                        onStatusChanged: _changeStatusOf,
                       ),
                       AnimeView.detail => _DetailTable(
                         entries: entries,
+                        controller: _detailScroll,
                         showCover: _showCover,
                         onToggleCover: () async {
                           setState(() => _showCover = !_showCover);
@@ -260,6 +382,8 @@ class _AnimePageState extends State<AnimePage> {
                             _showCover,
                           );
                         },
+                        columns: _visibleDetailCols,
+                        onToggleColumn: _toggleDetailCol,
                         onTap: _openDetail,
                       ),
                     },
@@ -826,30 +950,15 @@ Widget _cover(AnimeEntry entry, {BoxFit fit = BoxFit.cover}) {
   return EntryCover(url: entry.coverSource, fit: fit);
 }
 
-Color _statusColor(BuildContext context, AnimeStatus status) {
-  final colors = Theme.of(context).colorScheme;
-  return switch (status) {
-    AnimeStatus.watching => colors.primaryContainer,
-    AnimeStatus.wantToWatch => colors.secondaryContainer,
-    AnimeStatus.watched => colors.tertiaryContainer,
-    AnimeStatus.upcoming => colors.surfaceContainerHighest,
-  };
-}
-
-Color _onStatusColor(BuildContext context, AnimeStatus status) {
-  final colors = Theme.of(context).colorScheme;
-  return switch (status) {
-    AnimeStatus.watching => colors.onPrimaryContainer,
-    AnimeStatus.wantToWatch => colors.onSecondaryContainer,
-    AnimeStatus.watched => colors.onTertiaryContainer,
-    AnimeStatus.upcoming => colors.onSurfaceVariant,
-  };
-}
-
 class _CoverWall extends StatelessWidget {
-  const _CoverWall({required this.entries, required this.onTap});
+  const _CoverWall({
+    required this.entries,
+    required this.controller,
+    required this.onTap,
+  });
 
   final List<AnimeEntry> entries;
+  final ScrollController controller;
   final ValueChanged<AnimeEntry> onTap;
 
   /// 封面固定按 158 × 245 的比例（≈0.645）在当前格宽下等比缩放。
@@ -870,6 +979,7 @@ class _CoverWall extends StatelessWidget {
         final cellWidth = (usable - crossSpacing * (columns - 1)) / columns;
         final coverHeight = cellWidth * _coverRatio;
         return GridView.builder(
+          controller: controller,
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
@@ -925,13 +1035,13 @@ class _CoverWall extends StatelessWidget {
 class _AnimeList extends StatelessWidget {
   const _AnimeList({
     required this.entries,
+    required this.controller,
     required this.onTap,
-    required this.onStatusChanged,
   });
 
   final List<AnimeEntry> entries;
+  final ScrollController controller;
   final ValueChanged<AnimeEntry> onTap;
-  final void Function(AnimeEntry entry, AnimeStatus status) onStatusChanged;
 
   static const double _gap = 10;
   static const double _minCardWidth = 200;
@@ -950,6 +1060,7 @@ class _AnimeList extends StatelessWidget {
             : ((avail + _gap) / (_minCardWidth + _gap)).floor().clamp(2, 12);
         final cardWidth = (avail - _gap * (columns - 1)) / columns;
         return GridView.builder(
+          controller: controller,
           padding: const EdgeInsets.fromLTRB(
             _pagePadding,
             8,
@@ -966,7 +1077,6 @@ class _AnimeList extends StatelessWidget {
           itemBuilder: (context, index) => _AnimeListTile(
             entry: entries[index],
             onTap: () => onTap(entries[index]),
-            onStatusChanged: onStatusChanged,
           ),
         );
       },
@@ -975,22 +1085,21 @@ class _AnimeList extends StatelessWidget {
 }
 
 class _AnimeListTile extends StatelessWidget {
-  const _AnimeListTile({
-    required this.entry,
-    required this.onTap,
-    required this.onStatusChanged,
-  });
+  const _AnimeListTile({required this.entry, required this.onTap});
 
   final AnimeEntry entry;
   final VoidCallback onTap;
-  final void Function(AnimeEntry entry, AnimeStatus status) onStatusChanged;
 
-  static const double _titleFontSize = 12;
+  static const double _titleFontSize = 13.5;
   static const double _titleHeight = 1.3;
   static const double _titleLineBox = _titleFontSize * _titleHeight;
 
-  /// 右下角状态胶囊占掉的高度（含它与标题之间的 2dp 间距）。
-  static const double _statusChipBand = 17;
+  /// 封面宽 = 高 × 该系数（原 2/3 ≈ 0.667，现在 0.72）。
+  /// 2026-12-03 用户第二次要「图片再大一点」：同一高度下再宽 8%。
+  static const double _coverWidthFactor = 0.72;
+
+  static const double _coverInset = 4;
+  static const double _coverInsetTotal = _coverInset * 2;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,61 +1113,52 @@ class _AnimeListTile extends StatelessWidget {
         onTap: onTap,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // 上下各留 8，封面高度正好等于内容区高度；左右与图文间距同样都是 8。
-            final coverHeight = (constraints.maxHeight - 16).clamp(
+            // 上下各留 4（8 → 6 → 4）：留白一收，封面跟着变大；
+            // 宽度按 _coverWidthFactor 一起长（用户 2026-12-03「图片还可以再大一点」）。
+            final coverHeight = (constraints.maxHeight - _coverInsetTotal).clamp(
               0.0,
               double.infinity,
             );
-            // 窗口再窄也不让三行字撑破卡片：扣掉右下角状态胶囊后能放几行就放几行。
-            final titleLines = ((coverHeight - _statusChipBand) / _titleLineBox)
-                .floor()
-                .clamp(1, 3);
+            // 窗口再窄也不让三行字撑破卡片。
+            final titleLines = (coverHeight / _titleLineBox).floor().clamp(1, 3);
             return Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(_coverInset),
               child: Row(
-                // 撑满高度，右侧那一列才能把状态胶囊压到卡片底部。
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: SizedBox(width: coverHeight * 2 / 3, child: _cover(entry)),
+                    child: SizedBox(
+                      width: coverHeight * _coverWidthFactor,
+                      child: _cover(entry),
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          // 标题顶部对齐：所有卡片的第一行都贴在同一个高度上，
-                          // 不随行数上下浮动。
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: Text(
-                              entry.displayTitle,
-                              maxLines: titleLines,
-                              overflow: TextOverflow.ellipsis,
-                              // 每行行高锁死：中英混排时字形不同会让行高跳动。
-                              strutStyle: const StrutStyle(
-                                fontSize: _titleFontSize,
-                                height: _titleHeight,
-                                forceStrutHeight: true,
-                              ),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: _titleFontSize,
-                                height: _titleHeight,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                    // 标题顶部对齐：所有卡片的第一行都贴在同一个高度上，
+                    // 不随行数上下浮动；再用 4dp 上内边距整体往下挪一点，
+                    // 别贴着卡片上沿（用户 2026-12-03：「卡片内字整体下移一点」）。
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          entry.displayTitle,
+                          maxLines: titleLines,
+                          overflow: TextOverflow.ellipsis,
+                          // 每行行高锁死：中英混排时字形不同会让行高跳动。
+                          strutStyle: const StrutStyle(
+                            fontSize: _titleFontSize,
+                            height: _titleHeight,
+                            forceStrutHeight: true,
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: _titleFontSize,
+                            height: _titleHeight,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Align(
-                          alignment: Alignment.bottomRight,
-                          child: _StatusMenuButton(
-                            entry: entry,
-                            onSelected: onStatusChanged,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -1071,53 +1171,6 @@ class _AnimeListTile extends StatelessWidget {
   }
 }
 
-/// 卡片右下角的状态胶囊：点开直接改状态，改完会触发日期自动填充。
-class _StatusMenuButton extends StatelessWidget {
-  const _StatusMenuButton({required this.entry, required this.onSelected});
-
-  final AnimeEntry entry;
-  final void Function(AnimeEntry entry, AnimeStatus status) onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foreground = _onStatusColor(context, entry.status);
-    return PopupMenuButton<AnimeStatus>(
-      tooltip: '修改状态',
-      position: PopupMenuPosition.under,
-      // 自定义 child 的水波默认是方角，给个圆角让它跟胶囊一致。
-      borderRadius: BorderRadius.circular(12),
-      onSelected: (status) => onSelected(entry, status),
-      itemBuilder: (context) => [
-        for (final status in AnimeStatus.values)
-          PopupMenuItem(value: status, child: Text(status.label)),
-      ],
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 1, 3, 1),
-        decoration: BoxDecoration(
-          color: _statusColor(context, entry.status),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              entry.status.label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 10.5,
-                height: 1.2,
-                color: foreground,
-              ),
-            ),
-            Icon(Icons.arrow_drop_down, size: 14, color: foreground),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-
 /// 空值只显示一个破折号。破折号只有一个字宽，贴着列左边缘会显得比上方的
 /// 列标题偏左，所以按列标题的字数补一点左距，让它落在标题文字的中心下方：
 /// 标题 n 个字、破折号 1 个字，两边各让 (n-1)/2 个字宽。汉字按 labelSmall
@@ -1125,45 +1178,116 @@ class _StatusMenuButton extends StatelessWidget {
 double _dashInset(String text, String columnTitle) =>
     text.trim() == '—' ? (columnTitle.length - 1) * 5.5 : 0;
 
-/// 详细信息表的列间距与三列的最小宽度。日期列按最长文本「2025.12.19」（约 54.4）
-/// 留出余量定下限，屏幕再窄也不会把日期挤成省略号 —— 空间不够时只压缩标题；
-/// 空间富余时（桌面宽屏）按 4:2:2:2 的比例一起放大，排布才均匀。
+/// 详细信息表里可开关的列。标题列固定显示，不在菜单里。
+///
+/// [minWidth] 是最小宽度（日期列按最长文本「2025.12.19」约 54.4 留余量），
+/// [weight] 是空间富余时的比例份数，标题列固定算 4 份。
+enum _DetailCol {
+  quarter('放送', 66, 2),
+  start('开始看', 56, 2),
+  finish('看完', 56, 2),
+  score('评分', 46, 1.2);
+
+  const _DetailCol(this.label, this.minWidth, this.weight);
+
+  final String label;
+  final double minWidth;
+  final double weight;
+}
+
+/// 详细信息表的列间距与左右留白。
 const double _detailColGap = 10;
-const double _detailQuarterMinWidth = 70;
-const double _detailDateMinWidth = 58;
+const double _detailRowPadLeft = 16;
+const double _detailRowPadRight = 16;
+
+/// 表头右上角「列开关」按钮的点击区。它**悬浮**在表头上、不参与 Row 布局，
+/// 所以不占任何列宽 —— 各列宽度和没这个按钮时完全一样。
+/// 取 24（不是 28）：图标 16 居中后落在最后一列标签右侧的空白里，
+/// 万一列被压到硬下限也不会盖住标签文字。
+const double _detailMenuSlot = 24;
+
+/// 标题列被挤时的底线。低于这宽度标题就只剩省略号了，不如让后面几列
+/// 各自收一点（见 [_DetailColumns.of] 的压缩分支）。
+const double _detailTitleFloor = 44;
 
 /// 算好的列宽。表头标题列比数据行宽出封面那 56：表头没有封面占位，
-/// 靠这 56 抵消下方封面，后面三列的起点才能和数据行对齐。
+/// 靠这 56 抵消下方封面，后面几列的起点才能和数据行对齐。
 class _DetailColumns {
   const _DetailColumns({
     required this.headTitle,
     required this.rowTitle,
-    required this.quarter,
-    required this.date,
+    required this.widths,
   });
 
   final double headTitle;
   final double rowTitle;
-  final double quarter;
-  final double date;
 
-  static _DetailColumns of(double maxWidth, {required bool showCover}) {
-    const pad = 32.0; // 行 / 表头左右各 16
+  /// 可见列 → 宽度，只含 [cols] 里传进来的列。
+  final Map<_DetailCol, double> widths;
+
+  static _DetailColumns of(
+    double maxWidth, {
+    required bool showCover,
+    required List<_DetailCol> cols,
+  }) {
     const cover = 56.0; // 封面 44 + 右侧 12
-    final rowInner = maxWidth - pad - (showCover ? cover : 0);
-    // 先按 4:2:2:2 十等份算比例宽度，不够最小值的用最小值。
-    final unit = (rowInner - _detailColGap * 3) / 10;
-    final quarter = unit * 2 > _detailQuarterMinWidth
-        ? unit * 2
-        : _detailQuarterMinWidth;
-    final date = unit * 2 > _detailDateMinWidth ? unit * 2 : _detailDateMinWidth;
-    final rawTitle = rowInner - _detailColGap * 3 - quarter - date * 2;
-    final rowTitle = rawTitle > 0 ? rawTitle : 0.0;
+    // 这里**不**为表头那个列开关按钮扣宽度：按钮是悬浮在表头右上角的，
+    // 不参与 Row 布局，列宽与没有它时一致。
+    final rowInner =
+        maxWidth -
+        _detailRowPadLeft -
+        _detailRowPadRight -
+        (showCover ? cover : 0);
+    final avail = rowInner - _detailColGap * cols.length;
+    if (avail <= 0 || cols.isEmpty) {
+      return _DetailColumns(
+        headTitle: avail > 0 ? avail : 0,
+        rowTitle: avail > 0 ? avail : 0,
+        widths: {for (final col in cols) col: 0},
+      );
+    }
+    // 标题 4 份 + 各列按 weight 分剩下的。
+    final unit = avail / (4 + cols.fold<double>(0, (s, c) => s + c.weight));
+    final desired = <_DetailCol, double>{};
+    var sumDesired = 0.0;
+    for (final col in cols) {
+      final raw = unit * col.weight;
+      desired[col] = raw > col.minWidth ? raw : col.minWidth;
+      sumDesired += desired[col]!;
+    }
+    final widths = Map<_DetailCol, double>.of(desired);
+    var title = avail - sumDesired;
+    if (title < _detailTitleFloor) {
+      // 列吃得太狠（多开了评分列、又窄屏）：各列从理想宽往「硬下限」
+      // （最小宽 × 0.85）压，压到正好把标题托到底线为止，两边都不溢出。
+      final budget = avail - _detailTitleFloor;
+      final hard = <_DetailCol, double>{};
+      var sumHard = 0.0;
+      for (final col in cols) {
+        hard[col] = col.minWidth * 0.85;
+        sumHard += hard[col]!;
+      }
+      if (budget <= 0) {
+        for (final col in cols) {
+          widths[col] = 0;
+        }
+      } else if (sumHard >= budget) {
+        final k = budget / sumHard;
+        for (final col in cols) {
+          widths[col] = hard[col]! * k;
+        }
+      } else {
+        final k = (budget - sumHard) / (sumDesired - sumHard);
+        for (final col in cols) {
+          widths[col] = hard[col]! + (desired[col]! - hard[col]!) * k;
+        }
+      }
+      title = budget > 0 ? _detailTitleFloor : avail;
+    }
     return _DetailColumns(
-      headTitle: rowTitle + (showCover ? cover : 0),
-      rowTitle: rowTitle,
-      quarter: quarter,
-      date: date,
+      headTitle: title + (showCover ? cover : 0),
+      rowTitle: title,
+      widths: widths,
     );
   }
 }
@@ -1171,14 +1295,22 @@ class _DetailColumns {
 class _DetailTable extends StatelessWidget {
   const _DetailTable({
     required this.entries,
+    required this.controller,
     required this.showCover,
     required this.onToggleCover,
+    required this.columns,
+    required this.onToggleColumn,
     required this.onTap,
   });
 
   final List<AnimeEntry> entries;
+  final ScrollController controller;
   final bool showCover;
   final VoidCallback onToggleCover;
+
+  /// 当前可见的列，已按 [_DetailCol] 的声明顺序排好。
+  final List<_DetailCol> columns;
+  final ValueChanged<_DetailCol> onToggleColumn;
   final ValueChanged<AnimeEntry> onTap;
 
   @override
@@ -1190,57 +1322,91 @@ class _DetailTable extends StatelessWidget {
         final cols = _DetailColumns.of(
           constraints.maxWidth,
           showCover: showCover,
+          cols: columns,
         );
         return Column(
           children: [
             // 表头放在滚动区外面：列表往下滑时这一行一直置顶。
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+              padding: const EdgeInsets.fromLTRB(
+                _detailRowPadLeft,
+                6,
+                _detailRowPadRight,
+                4,
+              ),
               child: SizedBox(
                 height: 40,
-                child: Row(
+                // 表头文字占满整行，列开关按钮叠在右上角：按钮不参与 Row 布局，
+                // 所以不会从「标题 / 放送 / …」那里抢走任何宽度。
+                child: Stack(
                   children: [
-                    // 标题与眼睛永远贴在行首：开关封面列时这块位置都不动。
-                    SizedBox(
-                      width: cols.headTitle,
+                    // fill 让 Row 撑满 40 高，行内文字才会和右边按钮一样垂直居中。
+                    Positioned.fill(
                       child: Row(
                         children: [
-                          _headText(theme, '标题'),
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: showCover ? '隐藏封面列' : '显示封面列',
-                            iconSize: 16,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 24,
-                              height: 24,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: onToggleCover,
-                            icon: Icon(
-                              showCover
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 16,
+                          // 标题与眼睛永远贴在行首：开关封面列时这块位置都不动。
+                          SizedBox(
+                            width: cols.headTitle,
+                            child: Row(
+                              children: [
+                                _headText(theme, '标题'),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: showCover ? '隐藏封面列' : '显示封面列',
+                                  iconSize: 16,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 24,
+                                    height: 24,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: onToggleCover,
+                                  icon: Icon(
+                                    showCover
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    size: 16,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          for (final col in columns) ...[
+                            const SizedBox(width: _detailColGap),
+                            SizedBox(
+                              width: cols.widths[col] ?? 0,
+                              child: _headText(theme, col.label),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                    const SizedBox(width: _detailColGap),
-                    SizedBox(
-                      width: cols.quarter,
-                      child: _headText(theme, '放送'),
-                    ),
-                    const SizedBox(width: _detailColGap),
-                    SizedBox(
-                      width: cols.date,
-                      child: _headText(theme, '开始看'),
-                    ),
-                    const SizedBox(width: _detailColGap),
-                    SizedBox(
-                      width: cols.date,
-                      child: _headText(theme, '看完'),
+                    // 右上角的列开关：点开勾选要显示哪几列，勾一下菜单不关。
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: KazumiMoreButton(
+                          tooltip: '显示哪些列',
+                          size: _detailMenuSlot,
+                          iconSize: 16,
+                          menuChildren: [
+                            for (final col in _DetailCol.values)
+                              MenuItemButton(
+                                closeOnActivate: false,
+                                onPressed: () => onToggleColumn(col),
+                                leadingIcon: Icon(
+                                  columns.contains(col)
+                                      ? Icons.check_box_rounded
+                                      : Icons.check_box_outline_blank_rounded,
+                                  size: 20,
+                                ),
+                                child: Text(col.label),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1249,12 +1415,14 @@ class _DetailTable extends StatelessWidget {
             Divider(height: 1, color: colors.outlineVariant),
             Expanded(
               child: ListView(
+                controller: controller,
                 padding: const EdgeInsets.only(bottom: 96),
                 children: [
                   for (final entry in entries)
                     _DetailRow(
                       entry: entry,
                       showCover: showCover,
+                      columns: columns,
                       cols: cols,
                       onTap: () => onTap(entry),
                     ),
@@ -1285,12 +1453,14 @@ class _DetailRow extends StatefulWidget {
   const _DetailRow({
     required this.entry,
     required this.showCover,
+    required this.columns,
     required this.cols,
     required this.onTap,
   });
 
   final AnimeEntry entry;
   final bool showCover;
+  final List<_DetailCol> columns;
   final _DetailColumns cols;
   final VoidCallback onTap;
 
@@ -1307,9 +1477,16 @@ class _DetailRowState extends State<_DetailRow> {
     final colors = theme.colorScheme;
     final entry = widget.entry;
     final pad = widget.showCover ? 8.0 : 10.0;
-    final quarter = quarterLabelFromAirDate(entry.airDate);
-    final startText = entry.startCellLabel;
-    final finishText = entry.finishCellLabel;
+    // 四列各算什么，一次算好；只画 [widget.columns] 里的那几列。
+    final cells = {
+      _DetailCol.quarter: quarterLabelFromAirDate(entry.airDate),
+      _DetailCol.start: entry.startCellLabel,
+      _DetailCol.finish: entry.finishCellLabel,
+      // 个人评分。没打分存的是 -1，和日期列一样显示破折号。
+      _DetailCol.score: entry.score > 0
+          ? entry.score.toStringAsFixed(1)
+          : '—',
+    };
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1320,7 +1497,12 @@ class _DetailRowState extends State<_DetailRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          padding: EdgeInsets.fromLTRB(16, pad, 16, pad),
+          padding: EdgeInsets.fromLTRB(
+            _detailRowPadLeft,
+            pad,
+            _detailRowPadRight,
+            pad,
+          ),
           color: _hover
               ? colors.primary.withValues(alpha: 0.09)
               : Colors.transparent,
@@ -1343,64 +1525,50 @@ class _DetailRowState extends State<_DetailRow> {
                 child: Text(
                   entry.displayTitle,
                   // 有封面时行高由 60 高的封面撑着，标题最多用满三行
-                  // （一行够用就自然只占一行），再长才省略。
-                  maxLines: 3,
+                  // （一行够用就自然只占一行），再长才省略；
+                  // 封面关掉后没有那 60 撑着，最多两行，免得一行占太高。
+                  maxLines: widget.showCover ? 3 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              const SizedBox(width: _detailColGap),
-              SizedBox(
-                width: widget.cols.quarter,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: _dashInset(quarter, '放送'),
-                  ),
-                  child: Text(
-                    quarter,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
+              for (final col in widget.columns) ...[
+                const SizedBox(width: _detailColGap),
+                _cell(
+                  theme,
+                  colors,
+                  cells[col] ?? '—',
+                  widget.cols.widths[col] ?? 0,
+                  col.label,
                 ),
-              ),
-              const SizedBox(width: _detailColGap),
-              SizedBox(
-                width: widget.cols.date,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: _dashInset(startText, '开始看'),
-                  ),
-                  child: Text(
-                    startText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: _detailColGap),
-              SizedBox(
-                width: widget.cols.date,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: _dashInset(finishText, '看完'),
-                  ),
-                  child: Text(
-                    finishText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
+              ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 一格数据。破折号按列标题字数补一点左距，才会落在标题文字的中心下方。
+  Widget _cell(
+    ThemeData theme,
+    ColorScheme colors,
+    String text,
+    double width,
+    String label,
+  ) {
+    return SizedBox(
+      width: width,
+      child: Padding(
+        padding: EdgeInsets.only(left: _dashInset(text, label)),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
         ),
       ),
