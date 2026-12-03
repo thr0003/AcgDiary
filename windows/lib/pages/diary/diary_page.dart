@@ -20,6 +20,7 @@ import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
 
 class DiaryPage extends StatefulWidget {
@@ -40,6 +41,9 @@ class _DiaryPageState extends State<DiaryPage> {
   static const Duration _memoryInterval = Duration(seconds: 7);
 
   final ScrollController _scroll = ScrollController();
+
+  /// 滚动位置在 [PageMemory] 里的键（进程内记忆，退出即清）。
+  static const String _scrollMemoryKey = 'diary.offset';
   final GlobalKey _viewportKey = GlobalKey();
   final Map<String, GlobalKey> _monthKeys = {};
   final Map<String, GlobalKey> _cardKeys = {};
@@ -88,8 +92,10 @@ class _DiaryPageState extends State<DiaryPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_syncMonthFromScroll);
+    _scroll.addListener(_rememberScrollPosition);
     LibraryStore.instance.addListener(_onLibraryChanged);
     _refreshMemories();
+    _restoreScrollPosition();
   }
 
   @override
@@ -157,6 +163,40 @@ class _DiaryPageState extends State<DiaryPage> {
 
   /// 日记列表滚到哪个月，日历就自动切到哪个月。
   /// 参照线是滚动区视口的顶部，找最后一个已经滚到顶上的月份。
+  /// 从内存里取回上次的滚动位置。
+  ///
+  /// 切 tab 时 Modular 的 `RouterOutlet` 会把整个页面 State 拆掉重建
+  /// （见 [PageMemory] 的注释），所以位置只能自己记。等列表真正布局出
+  /// 可滚动范围再跳，否则 `maxScrollExtent` 还是 0，一跳就白跳。
+  void _restoreScrollPosition() {
+    final saved = PageMemory.readOffset(_scrollMemoryKey);
+    if (saved == null) return;
+    var attempts = 0;
+
+    void restore() {
+      if (!mounted) return;
+      if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
+        if (attempts++ < 3) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+        }
+        return;
+      }
+      _scroll.jumpTo(saved.clamp(0.0, _scroll.position.maxScrollExtent));
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+  }
+
+  /// 随时把位置记进内存。
+  ///
+  /// **不能等 dispose 再记**：页面销毁时 ScrollController 已经 detach，
+  /// `hasClients` 为 false，取不到 offset。搜索态下的偏移不算「原来的位置」，
+  /// 那时候不覆盖旧记录。
+  void _rememberScrollPosition() {
+    if (_keyword.isNotEmpty || !_scroll.hasClients) return;
+    PageMemory.writeOffset(_scrollMemoryKey, _scroll.offset);
+  }
+
   void _syncMonthFromScroll() {
     if (_programmaticScroll || _sections.isEmpty || !_scroll.hasClients) {
       return;

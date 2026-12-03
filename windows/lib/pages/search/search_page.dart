@@ -118,13 +118,20 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _clearSearch() {
-    _inputFocus.unfocus();
     _writeInput('');
     setState(() {
       _submittedQuery = null;
       _managingHistory = false;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    // 清空后把焦点交回输入框（用户 2026-12-03 要的）：点 × 多半是想重新打字，
+    // 键盘不该跟着一起收。等这一帧布局落定再要焦点 —— 清空会把搜索框从置顶栏
+    // 搬回滚动区（GlobalKey 搬家），搬家的瞬间焦点域会重挂，同步 requestFocus
+    // 会被顶掉。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _inputFocus.requestFocus();
+    });
   }
 
   Widget _searchField() {
@@ -158,9 +165,14 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  /// 搜索框的外层留白。
+  ///
+  /// 顶部 24 是常数，**不跟着 `_hasSearched` 变**：以前搜出结果时降到 8，搜索框
+  /// 会往上蹿 16dp（用户 2026-12-03 报的「搜索时搜索框轻微上移」）。收起态和结果
+  /// 态用同一个数，输入框在两种状态下严丝合缝地停在原处。
   Widget _header() => Padding(
         key: _searchHeaderKey,
-        padding: EdgeInsets.only(top: _hasSearched ? 8 : 24, bottom: 16),
+        padding: const EdgeInsets.only(top: 24, bottom: 16),
         child: _searchField(),
       );
 

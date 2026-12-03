@@ -20,11 +20,42 @@ import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/utils/kf_date.dart';
+import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
 
 /// 日历卡片的展开态：只在本次运行内记忆（切 tab、页面重建都不重置），
 /// 但**不写盘** —— 应用重启后回到默认展开（用户 2026-11-26 明确要求）。
 bool _calendarExpandedMemory = true;
+
+/// 手动展开过之后是否「钉住展开」：不再随滚动被顶掉下边缘。
+///
+/// 用户 2026-12-03 明确：滑到下方看到日历只剩标题行时点一次展开，日历就一直
+/// 保持展开（滚回顶端也一样）；只有再点收起箭头才回到「跟手收缩」。同样只在
+/// 本次运行内记忆，重启回默认的跟手收缩。
+bool _calendarPinnedOpenMemory = false;
+
+/// 日记列表的滚动位置记在 [PageMemory] 里（键 `diary.offset`），只活在本次
+/// 运行内，切 tab / 进二级页再回来不弹回顶部。
+
+// ---------------------------------------------------------------- 日历置顶尺寸
+//
+// 竖屏把日历看成一块「会被滚动顶掉下边缘」的置顶区域，所以它的高度不能靠内容
+// 自己撑，必须在排版前就是已知数（SliverPersistentHeader 的 max/minExtent）。
+// 卡片内部全是写死的数字，这里按同一组数字算出来：
+//   展开 = 外侧 8+8 + 卡片 12/14 + 标题行 36 + 2 + 星期行 16 + 2 + 网格 168 + 箭头槽 26
+//   收起 = 外侧 8+8 + 卡片 8/8 + 标题行 36
+// 改 `_FullMonthCalendar` 里的字号 / 行高 / 内边距时，这两个数要跟着改。
+// （系统字体放大（textScaler ≠ 1）时标题行会变高，这两个数会偏小；本项目按 1.0 排。）
+const double _calendarExpandedExtent = 292;
+const double _calendarCollapsedExtent = 68;
+
+/// 年月标题行的高度：渐隐带只能从这条线以下开始。
+/// 展开态内容自然高 = 标题行 36 + 2 + 星期行 16 + 2 + 网格 168 + 箭头槽 26
+/// = 250；外套高度 292 = 外侧 8+8 + 内边距 12/14 + 250，改字号 / 行高要同步改。
+const double _calendarTitleRow = 36;
+
+/// 下边缘渐隐带的高度：差不多一行日期，太窄挡不住被切开的字。
+const double _calendarFadeHeight = 44;
 
 class DiaryPage extends StatefulWidget {
   const DiaryPage({super.key});
@@ -33,7 +64,8 @@ class DiaryPage extends StatefulWidget {
   State<DiaryPage> createState() => _DiaryPageState();
 }
 
-class _DiaryPageState extends State<DiaryPage> {
+class _DiaryPageState extends State<DiaryPage>
+    with SingleTickerProviderStateMixin {
   /// 「想看很久」的门槛：加入想看超过这么多天才进回忆。
   static const int _wantToWatchMemoryDays = 180;
 
@@ -44,6 +76,9 @@ class _DiaryPageState extends State<DiaryPage> {
   static const Duration _memoryInterval = Duration(seconds: 7);
 
   final ScrollController _scroll = ScrollController();
+
+  /// 滚动位置在 [PageMemory] 里的键（进程内记忆，退出即清）。
+  static const String _scrollMemoryKey = 'diary.offset';
 
   /// 滚动区视口的参照物：_syncMonthFromScroll 用它取 viewport 顶部，
   /// 判断哪个 Months 标题已经滚到顶上，从而把日历切到对应月份。
@@ -82,7 +117,39 @@ class _DiaryPageState extends State<DiaryPage> {
 
   /// 窄屏上顶部日历是否展开。默认展开，点箭头收起；
   /// 展开 / 折叠只在本次运行内记住（[_calendarExpandedMemory]），重启回默认展开。
+  ///
+  /// 注意：向下滚动时日历会被顶掉下边缘、收到 [_calendarCollapsedExtent] 高，
+  /// 那属于滚动状态，不改这个值。
   bool _calendarExpanded = _calendarExpandedMemory;
+
+  /// 手动展开之后把日历钉死成展开态（滚动不会再把它收掉）。
+  /// 再点收起箭头（或重启应用）才解除。
+  bool _calendarPinnedOpen = _calendarPinnedOpenMemory;
+
+  /// 置顶日历此刻实际占的高度（由 `_CalendarHeaderDelegate` 在排版时写入）。
+  /// 月份联动要拿「日历下边缘」当参照线，所以得知道它是 292 还是已经收到 68。
+  /// 初值按当前展开状态给，别写死 68 —— 否则页面重建后第一帧就被当成「收起着」，
+  /// 点一下箭头会去补偿一段根本不存在的位移。
+  late double _headerVisibleExtent = _calendarExpanded
+      ? _calendarExpandedExtent
+      : _calendarCollapsedExtent;
+
+  /// 日历高度动画：0 = 收起（68），1 = 展开（292）。
+  /// 单独用控制器而不是隐式动画，是因为「滚动顶到收起态再点展开」这一路里
+  /// maxExtent 本来就是 292（只是被 scroll offset 啃掉了），隐式动画的终点没变、
+  /// 不会重播，卡片会「砰」地弹开。所以展开前先把值对齐到「当前可见高度」那一格，
+  /// 再从那儿 0 → 1 播一遍。
+  ///
+  /// 这个值只驱动 maxExtent，**不碰滚动位移**：日历长出来的同时列表被它一起
+  /// 往下推（用户 2026-12-03 定：要手风琴，不要「盖住列表」）。
+  late final AnimationController _calendarAnim;
+
+  /// 第几段高度动画。连着点两下时，上一段的收尾回调靠它作废。
+  int _calendarAnimId = 0;
+
+  /// 当前是不是竖屏（每次 build 刷新）。滚动监听、跳转这些地方在 build 之外跑，
+  /// 不适合再去查 `MediaQuery`（那会注册继承依赖），所以缓存一份。
+  bool _portrait = true;
 
   /// 本轮抽出来的回忆（最多 [_memoryPerSession] 条，顺序随机）。
   List<_MemoryItem> _memories = const [];
@@ -100,13 +167,23 @@ class _DiaryPageState extends State<DiaryPage> {
   @override
   void initState() {
     super.initState();
+    _calendarAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: _calendarExpandedMemory ? 1.0 : 0.0,
+    );
     _scroll.addListener(_syncMonthFromScroll);
+    _scroll.addListener(_rememberScrollPosition);
     LibraryStore.instance.addListener(_onLibraryChanged);
     _refreshMemories();
+    // 回到这一页时把上一次的滚动位置接上（切 tab 会重建整页，控件自己的
+    // offset 丢了）。等第一帧列表排完再跳，否则 maxScrollExtent 还是 0。
+    _restoreScrollPosition();
   }
 
   @override
   void dispose() {
+    _calendarAnim.dispose();
     LibraryStore.instance.removeListener(_onLibraryChanged);
     _memoryTimer?.cancel();
     _scroll.dispose();
@@ -170,6 +247,40 @@ class _DiaryPageState extends State<DiaryPage> {
 
   /// 日记列表滚到哪个月，日历就自动切到哪个月。
   /// 参照线是滚动区视口的顶部，找最后一个已经滚到顶上的月份。
+  /// 从内存里取回上次的滚动位置。
+  ///
+  /// 切 tab 时 Modular 的 `RouterOutlet` 会把整个页面 State 拆掉重建
+  /// （见 [PageMemory] 的注释），所以位置只能自己记。等列表真正布局出
+  /// 可滚动范围再跳，否则 `maxScrollExtent` 还是 0，一跳就白跳。
+  void _restoreScrollPosition() {
+    final saved = PageMemory.readOffset(_scrollMemoryKey);
+    if (saved == null) return;
+    var attempts = 0;
+
+    void restore() {
+      if (!mounted) return;
+      if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
+        if (attempts++ < 3) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+        }
+        return;
+      }
+      _scroll.jumpTo(saved.clamp(0.0, _scroll.position.maxScrollExtent));
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+  }
+
+  /// 随时把位置记进内存。
+  ///
+  /// **不能等 dispose 再记**：页面销毁时 ScrollController 已经 detach，
+  /// `hasClients` 为 false，取不到 offset。搜索态下的偏移不算「原来的位置」，
+  /// 那时候不覆盖旧记录。
+  void _rememberScrollPosition() {
+    if (_keyword.isNotEmpty || !_scroll.hasClients) return;
+    PageMemory.writeOffset(_scrollMemoryKey, _scroll.offset);
+  }
+
   void _syncMonthFromScroll() {
     if (_programmaticScroll || _sections.isEmpty || !_scroll.hasClients) {
       return;
@@ -177,7 +288,12 @@ class _DiaryPageState extends State<DiaryPage> {
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null) return;
-    final top = viewport.localToGlobal(Offset.zero).dy;
+    // 竖屏的日历挪进了滚动区、当置顶 sliver：它盖住的那一截也是「看不见的
+    // 列表」，参照线要落在日历下边缘，而不是视口顶上。横屏日历仍在滚动区外，
+    // 视口顶就是下边缘。
+    final inPortrait = _portrait;
+    final headerExtent = inPortrait ? _headerVisibleExtent : 0.0;
+    final top = viewport.localToGlobal(Offset.zero).dy + headerExtent;
 
     // 会话 AX：懒加载列表会把滚出视口的月份标题回收（currentContext 为 null）。
     // 旧逻辑在这里 continue，全部跳过就兜底成 _sections.first（最新月），
@@ -236,11 +352,23 @@ class _DiaryPageState extends State<DiaryPage> {
     final ctx = _monthKeys[target.key]?.currentContext;
     try {
       if (ctx != null) {
+        // 竖屏的日历是置顶 sliver，滚动之后会盖住视口顶端 68dp。`alignment: 0`
+        // 只认视口顶，会把月份标题藏到日历底下；按「日历收起来时的高度」折算成
+        // 视口比例，让标题正好落在日历下边缘（以前日历在滚动区外，等价于 0）。
+        final viewportHeight = _viewportKey.currentContext?.size?.height ?? 0;
+        // 钉住展开时日历一直占满 292，标题得让到它下边缘，否则会藏在整月
+        // 日历底下（跟手收缩时才按 68 算）。
+        final pinnedHeight = _calendarPinnedOpen
+            ? _calendarExpandedExtent
+            : _calendarCollapsedExtent;
+        final alignment = _portrait && viewportHeight > 0
+            ? (pinnedHeight / viewportHeight).clamp(0.0, 1.0)
+            : 0.0;
         await Scrollable.ensureVisible(
           ctx,
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
-          alignment: 0,
+          alignment: alignment,
         );
       } else {
         final index = _listItems.indexWhere(
@@ -493,6 +621,7 @@ class _DiaryPageState extends State<DiaryPage> {
     // 手机与平板的细分适配留到后面单独做，这里按同一套排。
     final landscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
+    _portrait = !landscape;
     final memoryCard = _MemorySwipe(
       enabled: memories.length > 1,
       onSwipe: _swipeMemory,
@@ -549,44 +678,18 @@ class _DiaryPageState extends State<DiaryPage> {
       ),
       body: Column(
         children: [
-          // 日历卡片常驻置顶：不进滚动区，日记往上滚时它留在原地。
-          // 左右留 16dp，和下面的回忆卡、日记卡片对齐（原来手机上铺满屏宽，
-          // 左右两条边比下面的卡片多出一截，看着像没对齐）。
-          // 底边 8dp + 回忆卡顶边 8dp = 16dp，两张卡之间留出和 Windows 一样的
-          // 呼吸感（原来只有 8dp，几乎贴在一起）。
-          ValueListenableBuilder<DateTime>(
-            valueListenable: _visibleMonth,
-            builder: (context, month, _) {
-              final calendar = _FullMonthCalendar(
-                month: month,
-                diaryDates: LibraryStore.instance.diaryDates,
-                selectedDate: _focusDate,
-                // 横屏强制展开：右边回忆卡的高度要拿日历去撑，一收起来右卡
-                // 就塌成一条；把手在横屏也白占 24dp，干脆不画。
-                expanded: landscape || _calendarExpanded,
-                showToggle: !landscape,
-                onToggleExpanded: () => setState(() {
-                  _calendarExpanded = !_calendarExpanded;
-                  _calendarExpandedMemory = _calendarExpanded;
-                }),
-                onOpenFilter: _openFilterPanel,
-                onDateSelected: (date) => _jumpToDate(date),
-              );
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TonalCard(
-                  // 收起态只剩一行年月标题，上下 8 就够呼吸了，比展开态再省 4dp。
-                  padding: (landscape || _calendarExpanded)
-                      ? const EdgeInsets.fromLTRB(14, 12, 14, 14)
-                      : const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                  // 横屏：日历在左、回忆卡在右，合成顶部一张卡常驻（与电脑版同款）。
-                  child: landscape
-                      ? _landscapeHeader(calendar, memoryCard)
-                      : calendar,
-                ),
-              );
-            },
-          ),
+          // 横屏：日历在左、回忆卡在右，合成顶部一张卡常驻（与电脑版同款）。
+          // 竖屏的日历不在这里 —— 它进了滚动区当置顶 sliver，见下面的
+          // SliverPersistentHeader。
+          if (landscape)
+            ValueListenableBuilder<DateTime>(
+              valueListenable: _visibleMonth,
+              builder: (context, month, _) => _calendarCard(
+                _calendar(month, expanded: true, showToggle: false),
+                expanded: true,
+                landscapeHeader: memoryCard,
+              ),
+            ),
           // 回忆卡挪进滚动区最前面：跟日记列表一起向上滚走。
           Expanded(
             // 滚动联动的参照线（与 Windows 同款）：_syncMonthFromScroll
@@ -594,69 +697,227 @@ class _DiaryPageState extends State<DiaryPage> {
             child: KeyedSubtree(
               key: _viewportKey,
               child: CustomScrollView(
-                controller: _scroll,
-                slivers: [
-                  // 竖屏的回忆卡留在滚动区最前面，跟日记列表一起向上滚走；
-                  // 横屏它已经在顶部右半边了，这里不再重复放一份。
-                  if (!landscape)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
-                        // 是带底色的 Material，不需要再套一层 TonalCard。
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                        child: SizedBox(
-                          // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
-                          // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
-                          // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
-                          height: (MediaQuery.sizeOf(context).height * 0.23)
-                              .clamp(112.0, 190.0)
-                              .toDouble(),
-                          child: memoryCard,
+                  controller: _scroll,
+                  slivers: [
+                    // 竖屏的日历进了滚动区：置顶（pinned）+ 下边缘随滚动被顶掉。
+                    // 滚到位移把 maxExtent 吃到 minExtent 之后就钉住不再收，
+                    // 效果等同「收缩到收起态高度后保持置顶」。
+                    if (!landscape)
+                      ValueListenableBuilder<DateTime>(
+                        valueListenable: _visibleMonth,
+                        builder: (context, month, _) => AnimatedBuilder(
+                          animation: _calendarAnim,
+                          builder: (context, _) {
+                            final maxExtent = _calendarExtentAt(
+                              _calendarAnim.value,
+                            );
+                            return SliverPersistentHeader(
+                              pinned: true,
+                              delegate: _CalendarHeaderDelegate(
+                                maxExtent: maxExtent,
+                                // 钉住展开时 minExtent 也等于展开高：滚动位移再也
+                                // 啃不动它，滑到底也一直摊着整月。
+                                minExtent: _calendarPinnedOpen
+                                    ? maxExtent
+                                    : _calendarCollapsedExtent,
+                                calendar: _calendar(
+                                  month,
+                                  expanded: true,
+                                  showToggle: true,
+                                ),
+                                calendarNoToggle: _calendar(
+                                  month,
+                                  expanded: true,
+                                  showToggle: false,
+                                ),
+                                collapsedCalendar: () => _calendar(
+                                  month,
+                                  expanded: false,
+                                  showToggle: true,
+                                ),
+                                background: theme.scaffoldBackgroundColor,
+                                cardColor:
+                                    theme.colorScheme.surfaceContainerLow,
+                                onExtent: (value) =>
+                                    _headerVisibleExtent = value,
+                              ),
+                            );
+                          },
                         ),
                       ),
-                    ),
-                  if (items.isEmpty)
-                    // 空状态铺满剩下的高度。
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _emptyState(context),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                      sliver: SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, index) {
-                          final item = items[index];
-                          if (item is _MonthSection) {
-                            return _MonthHeader(
-                              key: _monthKeys[item.key],
-                              title: monthTitle(item.month),
-                            );
-                          }
-                          final diary = item as DiaryEntry;
-                          return _DiaryCard(
-                            key: _cardKeys.putIfAbsent(
-                              diary.id,
-                              () => GlobalKey(),
-                            ),
-                            diary: diary,
-                            animeTitle: _animeTitle(diary),
-                            // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
-                            // 描边，看起来像选中框（focus 只用于日历选中）。
-                            onTap: () => _openDetail(diary),
-                          );
-                        },
+                    // 竖屏的回忆卡留在滚动区最前面，跟日记列表一起向上滚走；
+                    // 横屏它已经在顶部右半边了，这里不再重复放一份。
+                    if (!landscape)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          // 手机上左右留 16dp，跟下面的日记列表卡片对齐；回忆卡自己
+                          // 是带底色的 Material，不需要再套一层 TonalCard。
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: SizedBox(
+                            // 给个高度让封面（3:4，跟着内高走）有得撑。不能写死：
+                            // 矮屏（如 360x640）上固定高度会把整页顶出 RenderFlex 溢出。
+                            // 按屏高 23% 取，夹在 112~190（360x800 上就是 184dp）。
+                            height: (MediaQuery.sizeOf(context).height * 0.23)
+                                .clamp(112.0, 190.0)
+                                .toDouble(),
+                            child: memoryCard,
+                          ),
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                    if (items.isEmpty)
+                      // 空状态铺满剩下的高度。
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _emptyState(context),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                        sliver: SliverList.builder(
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            if (item is _MonthSection) {
+                              return _MonthHeader(
+                                key: _monthKeys[item.key],
+                                title: monthTitle(item.month),
+                              );
+                            }
+                            final diary = item as DiaryEntry;
+                            return _DiaryCard(
+                              key: _cardKeys.putIfAbsent(
+                                diary.id,
+                                () => GlobalKey(),
+                              ),
+                              diary: diary,
+                              animeTitle: _animeTitle(diary),
+                              // 卡片不画焦点边框：进二级页面再返回会残留一圈 primary
+                              // 描边，看起来像选中框（focus 只用于日历选中）。
+                              onTap: () => _openDetail(diary),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
             ),
           ),
         ],
       ),
     );
   }
+
+  /// 一颗日历：竖屏两种（展开 / 收起）都从这儿出，保证除 `expanded` 外完全一致。
+  /// 横屏强制展开 —— 右边回忆卡的高度要拿日历去撑，一收起来右卡就塌成一条；
+  /// 把手在横屏也白占 26dp，干脆不画（`showToggle: false`）。
+  ///
+  /// `showToggle` 由调用方传进来，不在内部查 `MediaQuery`：收起态那份日历是在
+  /// sliver 排版过程中才构建的，那里不适合注册继承依赖。
+  Widget _calendar(
+    DateTime month, {
+    required bool expanded,
+    required bool showToggle,
+  }) {
+    return _FullMonthCalendar(
+      month: month,
+      diaryDates: LibraryStore.instance.diaryDates,
+      selectedDate: _focusDate,
+      expanded: expanded,
+      showToggle: showToggle,
+      onToggleExpanded: _toggleCalendarManually,
+      onOpenFilter: _openFilterPanel,
+      onDateSelected: (date) => _jumpToDate(date),
+    );
+  }
+
+  /// 日历卡的外壳：外侧 16 / 8 的留白 + TonalCard。
+  /// 收起态只剩一行年月标题，上下 8 就够呼吸，比展开态再省 4dp。
+  Widget _calendarCard(
+    Widget calendar, {
+    required bool expanded,
+    Widget? landscapeHeader,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: TonalCard(
+        padding: expanded
+            ? const EdgeInsets.fromLTRB(14, 12, 14, 14)
+            : const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        child: landscapeHeader == null
+            ? calendar
+            : _landscapeHeader(calendar, landscapeHeader),
+      ),
+    );
+  }
+
+  /// 日历上的箭头（手动展开 / 收起）。
+  ///
+  /// 用户 2026-12-03 定：点箭头 = 手风琴 —— 日历长出来 / 缩回去时，下面的列表
+  /// 跟着一起被推开 / 收回来（各 224dp），既不「跳一下」，也不许点了没反应。
+  void _toggleCalendarManually() {
+    // 摊着还是收着，只认屏幕上真实的可见高度。`_calendarExpanded` 是「用户有没有
+    // 手动收起过」的标志位，滚动收缩期间它一直是 true，拿它反转会让下方的收起态
+    // 被当成「收起」→ 点了没反应（用户两次报过这个）。
+    final expandedNow = _headerVisibleExtent >= _calendarExpandedExtent - 0.5;
+    final expand = !expandedNow;
+
+    // 展开前先把「maxExtent / 滚动位移 / 动画值」对齐到当前这一帧。
+    // 被滚动顶掉的时候 maxExtent 其实还是 292，可见高度只剩 68：直接改 minExtent
+    // 会「砰」地弹开（没有动画可播）；而把 maxExtent 从 292 压到 68 又不动 offset
+    // 的话，滚动位置会在一帧内被顶出可滚动范围、再被硬夹一次 —— 用户 2026-12-03
+    // 报的「第一次点展开，下面的列表不跟着动」就是这一下。
+    // 对齐之后动画从「当前可见高度」走到 292，列表被日历的增量原样推开。
+    if (expand && _scroll.hasClients) {
+      final maxNow = _calendarExtentAt(_calendarAnim.value);
+      final visible = _headerVisibleExtent.clamp(
+        _calendarCollapsedExtent,
+        maxNow,
+      );
+      final drop = maxNow - visible;
+      _calendarAnim.value =
+          (visible - _calendarCollapsedExtent) /
+          (_calendarExpandedExtent - _calendarCollapsedExtent);
+      if (drop > 0.5) {
+        _programmaticScroll = true;
+        final position = _scroll.position;
+        final to = (position.pixels - drop).clamp(
+          0.0,
+          position.maxScrollExtent,
+        );
+        if ((to - position.pixels).abs() > 0.5) _scroll.jumpTo(to);
+      }
+    }
+
+    setState(() {
+      _calendarExpanded = expand;
+      _calendarExpandedMemory = expand;
+      // 动画期间一律钉住（minExtent = maxExtent）：可见高度就等于 maxExtent，
+      // 滚动位移啃不动它，日历才有得「长出来」。落地才解锁（见下面回调）：
+      // 一上来就解锁会让 pinned 撑着的 292 瞬间塌成 68，正是「跳一下」。
+      _calendarPinnedOpen = true;
+    });
+
+    _programmaticScroll = true;
+    final id = ++_calendarAnimId;
+    _calendarAnim
+        .animateTo(expand ? 1.0 : 0.0, curve: Curves.easeOutCubic)
+        .whenCompleteOrCancel(() {
+          // 连着点两下时，上一段的收尾回调会晚一步跑，别让它把这一段的 pin
+          // 状态清掉。
+          if (!mounted || id != _calendarAnimId) return;
+          _programmaticScroll = false;
+          setState(() {
+            // 动画落地才解锁：此后收起态由滚动的 minExtent 顶着。
+            _calendarPinnedOpen = expand;
+            _calendarPinnedOpenMemory = expand;
+          });
+        });
+  }
+
+  /// 动画值 t（0 = 收起，1 = 展开）对应的 maxExtent。delegate 用的是同一条线。
+  double _calendarExtentAt(double t) =>
+      _calendarCollapsedExtent +
+      (_calendarExpandedExtent - _calendarCollapsedExtent) * t;
 
   /// 横屏顶部行：左列整月日历（296 宽），右列回忆卡铺满剩余宽度。
   ///
@@ -1016,7 +1277,196 @@ class _MemoryCard extends StatelessWidget {
   }
 }
 
-/// 整月日历：窄屏默认收起成一行，点标题下方箭头展开整月。
+/// 竖屏顶部的日历 sliver：`pinned` 置顶，向下滚动时下边缘跟着内容一起上移。
+///
+/// 高度不用内容撑 —— sliver 的 max / minExtent 必须在排版前就是已知数，所以按
+/// [_calendarExpandedExtent] / [_calendarCollapsedExtent] 两个常量裁。
+///
+/// **卡片本身的高度就是可见高度**（不是把整张卡片塞进一个更矮的窗口里硬切）：
+/// 外框 `SizedBox(height: 可见高)` 压着 `TonalCard`，卡片内容按自己的自然高度
+/// 排版、多出来的部分由卡片自己的 `Clip.antiAlias` 连圆角一起裁掉。这样不管收
+/// 到多矮，下边缘永远是圆角（用户 2026-12-03 明确要求），配一条底部渐隐带，
+/// 就不会出现「一行日期被直线削掉一半」的硬切口。
+/// 收到 minExtent 后钉住不动，此后列表继续从它下面滚过去。
+class _CalendarHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _CalendarHeaderDelegate({
+    required this.maxExtent,
+    required this.minExtent,
+    required this.calendar,
+    required this.calendarNoToggle,
+    required this.collapsedCalendar,
+    required this.background,
+    required this.cardColor,
+    required this.onExtent,
+  });
+
+  @override
+  final double maxExtent;
+
+  /// 钉住展开时等于 [maxExtent]：滚动位移再也啃不动，一直摊着整月。
+  @override
+  final double minExtent;
+
+  /// 展开态日历内容（裸日历，不含卡片壳 —— 壳由本 delegate 按可见高度现拼）。
+  final Widget calendar;
+
+  /// 同一份展开态日历，但不画底部那颗把手。滚动一开始就换上它：
+  /// 箭头在卡片最底下，收缩时只会被裁成半颗，不如直接消失（用户 2026-12-03 要求
+  /// 「由展开到慢慢收缩的过程中箭头先隐藏」）。
+  final Widget calendarNoToggle;
+
+  /// 收起态日历（只剩年月标题 + 右侧箭头）。收到 [_calendarCollapsedExtent] 时使用，
+  /// 保证钉住之后的样子和手动收起逐像素一致；收起后能再点开也全靠它身上那颗箭头。
+  final Widget Function() collapsedCalendar;
+
+  /// 卡片背后的页面底色：置顶区整块铺这个色，缝里不会漏出下面的回忆卡 / 列表。
+  final Color background;
+
+  /// 卡片自己的底色：底部渐隐带渐到它。
+  final Color cardColor;
+
+  /// 把当前可见高度回报给页面：月份联动要拿日历下边缘当参照线。
+  final ValueChanged<double> onExtent;
+
+  /// 收起态日历只建一次：滚动过程中每帧都要重新排版，别每帧都重建一棵日历。
+  Widget? _collapsed;
+
+  /// 上下外侧留白 + 卡片内边距，和 [_calendarExpandedExtent] / 收起态对齐。
+  static const double _outerTop = 8;
+  static const double _outerBottom = 8;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final extent = (maxExtent - shrinkOffset).clamp(minExtent, maxExtent);
+    onExtent(extent);
+
+    // 「收了多深」只按可见高度算，不按 max/minExtent 的差算：
+    // 手动收起时高度动画会把 maxExtent 一路压到 68，和 minExtent 相等（span == 0），
+    // 用 span 反推的话进度恒为 0、也永远判不出「已收起」—— 结果就是手动收起后
+    // 换不上带箭头的那份，卡在收起高度却点不开
+    // （用户 2026-12-03 报的「打开页面直接点收起之后无法展开」）。
+    final progress =
+        ((_calendarExpandedExtent - extent) /
+                (_calendarExpandedExtent - _calendarCollapsedExtent))
+            .clamp(0.0, 1.0);
+    // 「收起态」只认高度：68 就换那份带箭头的收起卡。别按「有没有被钉住」判 ——
+    // 手动收起的动画期间高度已经到 68，用展开版的排版去裁会把年月标题切掉半行。
+    final fullyCollapsed = extent <= _calendarCollapsedExtent + 0.5;
+
+    // 卡片内上下留白随收缩进度**连续**过渡（12/14 → 8/8）。
+    // 以前这里是 `fullyCollapsed ? 8 : 12` 的硬跳：收到 68.5 那一刻换成收起态，
+    // 标题会往上弹 4dp，看着就是「快要收起和完全收起时文字轻微位移」
+    // （用户 2026-12-03 报的）。改成跟 progress 一起线性走：展开态仍是 12/14，
+    // 收到底仍是 8/8，两个端点一个像素都不变，中间不再有台阶。
+    final padTop = 12.0 - 4.0 * progress;
+    final padBottom = 14.0 - 6.0 * progress;
+    final cardHeight = (extent - _outerTop - _outerBottom).clamp(0.0, 1e5);
+    final innerHeight = (cardHeight - padTop - padBottom).clamp(0.0, 1e5);
+    // 渐隐从刚开始收缩就淡入，到 30% 就到位：切得越深，越需要盖住断口。
+    // 高度跟着「标题行以下还剩多少」走 —— 收到最矮时只剩十来像素，别把标题一起淡掉。
+    final fade = fullyCollapsed ? 0.0 : (progress / 0.3).clamp(0.0, 1.0);
+    final fadeSpan = fullyCollapsed
+        ? 0.0
+        : (innerHeight - _calendarTitleRow).clamp(0.0, _calendarFadeHeight);
+    // 正在被滚动 / 收起动画压矮：先把把手藏掉，别让它被裁成半颗。
+    final shrinking =
+        progress > 0.001 || maxExtent < _calendarExpandedExtent - 0.5;
+    final content = fullyCollapsed
+        ? (_collapsed ??= collapsedCalendar())
+        : (shrinking ? calendarNoToggle : calendar);
+
+    return SizedBox(
+      height: extent,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          // 整块置顶区铺一层页面底色：左右 16 / 上 8 的留白也盖住，
+          // 回忆卡 / 日记列表从下面滚过去时不会从缝里漏出来。
+          Positioned.fill(child: ColoredBox(color: background)),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                16,
+                _outerTop,
+                16,
+                _outerBottom,
+              ),
+              // 卡片高度 = 可见高度：下圆角永远在可见边缘上，不会被直线切平。
+              child: SizedBox(
+                height: cardHeight,
+                child: TonalCard(
+                  padding: EdgeInsets.fromLTRB(14, padTop, 14, padBottom),
+                  child: Stack(
+                    children: [
+                      // 内容按自然高度排，多出来的由卡片自己的圆角裁切。
+                      Positioned.fill(
+                        child: ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: 0,
+                            // 不限制内容高度：让它按自然高度排（字号放大也不会
+                            // 撞出溢出条），多余部分交给上面这层 ClipRect。
+                            maxHeight: double.infinity,
+                            child: content,
+                          ),
+                        ),
+                      ),
+                      if (fade > 0 && fadeSpan > 0)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: fadeSpan,
+                          child: IgnorePointer(
+                            child: Opacity(
+                              opacity: fade,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      cardColor.withValues(alpha: 0),
+                                      cardColor,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // 收缩途中不画任何箭头（用户 2026-12-03 要求「慢慢收缩过程中箭头先隐藏」）。
+          // 收到底之后由收起态那份自带的箭头接管，位置和这颗完全一致。
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _CalendarHeaderDelegate oldDelegate) {
+    return oldDelegate.maxExtent != maxExtent ||
+        oldDelegate.minExtent != minExtent ||
+        oldDelegate.calendar != calendar ||
+        oldDelegate.calendarNoToggle != calendarNoToggle ||
+        oldDelegate.background != background ||
+        oldDelegate.cardColor != cardColor;
+  }
+}
+
+/// 整月日历：`expanded` 为 false 时只剩一行年月标题 + 右侧箭头。
 class _FullMonthCalendar extends StatelessWidget {
   const _FullMonthCalendar({
     required this.month,

@@ -62,15 +62,16 @@ class LegacyCollectImport {
 
   /// Kazumi 的收藏类型 → 番剧档案状态。
   ///
-  /// 「搁置」「抛弃」在档案里没有对应状态，统一落到「想看」，
-  /// 但把原状态写进 [AnimeEntry.memory]，信息不丢。
+  /// 2026-12-03 起档案也有「搁置」「抛弃」了，五档一一对应，不再往
+  /// [AnimeEntry.memory] 里塞备注。注意别拿 Bangumi 的编号套这张表
+  /// （Bangumi 是 1 想看 / 2 看过 / 3 在看 / 4 搁置 / 5 抛弃）。
   static ({AnimeStatus status, String note}) _mapType(int type) {
     return switch (type) {
       1 => (status: AnimeStatus.watching, note: ''),
-      4 => (status: AnimeStatus.watched, note: ''),
       2 => (status: AnimeStatus.wantToWatch, note: ''),
-      3 => (status: AnimeStatus.wantToWatch, note: 'Kazumi 旧收藏状态：搁置'),
-      5 => (status: AnimeStatus.wantToWatch, note: 'Kazumi 旧收藏状态：抛弃'),
+      3 => (status: AnimeStatus.paused, note: ''),
+      4 => (status: AnimeStatus.watched, note: ''),
+      5 => (status: AnimeStatus.dropped, note: ''),
       _ => (status: AnimeStatus.wantToWatch, note: ''),
     };
   }

@@ -4,7 +4,6 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/card/bangumi_timeline_card.dart';
-import 'package:acg_diary/bean/card/bangumi_view_cells.dart';
 import 'package:acg_diary/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:acg_diary/bean/dialog/material_bottom_sheet.dart';
 import 'package:acg_diary/bean/widget/bangumi_mirror_error_widget.dart';
@@ -33,9 +32,6 @@ class TimelinePage extends StatefulWidget {
 class _TimelinePageState extends State<TimelinePage> {
   TimelineController get _controller => widget.controller;
   late final bool _showRating;
-
-  /// 默认还是原来的大方卡片；封面墙是会话 CT 加的另一种排布。
-  TimelineView _view = TimelineView.card;
 
   @override
   void initState() {
@@ -138,14 +134,7 @@ class _TimelinePageState extends State<TimelinePage> {
       useRootNavigator: true,
       maxHeightFactor: .8,
       compactLandscapeMaxHeightFactor: 1,
-      builder: (_) => _TimelineOptionsSheet(
-        controller: _controller,
-        view: _view,
-        onViewChanged: (view) {
-          if (!mounted || view == _view) return;
-          setState(() => _view = view);
-        },
-      ),
+      builder: (_) => _TimelineOptionsSheet(controller: _controller),
     );
   }
 
@@ -179,11 +168,6 @@ class _TimelinePageState extends State<TimelinePage> {
         final columns = ((contentWidth + 12) / (minCardWidth + 12))
             .floor()
             .clamp(1, 3);
-        // 封面墙与数据库 / 年鉴同一套网格，靠 inset 换成同样的可用宽度。
-        final coverLayout = BangumiCoverLayout.of(
-          constraints.maxWidth,
-          horizontalInset: inset,
-        );
         return Observer(
           builder: (context) {
             final loading = _controller.isLoading;
@@ -298,8 +282,6 @@ class _TimelinePageState extends State<TimelinePage> {
                                   columns: columns,
                                   inset: inset,
                                   compact: narrowPortrait,
-                                  view: _view,
-                                  coverLayout: coverLayout,
                                 ),
                             ],
                           ),
@@ -432,8 +414,6 @@ class _TimelinePageState extends State<TimelinePage> {
     required int columns,
     required double inset,
     required bool compact,
-    required TimelineView view,
-    required BangumiCoverLayout coverLayout,
   }) {
     final cardHeight = BangumiTimelineCard.heightFor(
       MediaQuery.textScalerOf(context),
@@ -469,29 +449,13 @@ class _TimelinePageState extends State<TimelinePage> {
             padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
             sliver: SliverGrid(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: view == TimelineView.coverWall
-                    ? coverLayout.columns
-                    : columns,
-                mainAxisSpacing: view == TimelineView.coverWall
-                    ? BangumiCoverLayout.mainSpacing
-                    : 12,
-                crossAxisSpacing: view == TimelineView.coverWall
-                    ? BangumiCoverLayout.crossSpacing
-                    : 12,
-                mainAxisExtent: view == TimelineView.coverWall
-                    ? coverLayout.cellExtent
-                    : cardHeight,
+                crossAxisCount: columns,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                mainAxisExtent: cardHeight,
               ),
               delegate: SliverChildBuilderDelegate((context, index) {
                 final item = items[index];
-                if (view == TimelineView.coverWall) {
-                  return BangumiCoverCell(
-                    key: ValueKey(item.id),
-                    item: item,
-                    coverHeight: coverLayout.coverHeight,
-                    onTap: () => openBangumiInfo(context, item),
-                  );
-                }
                 return BangumiTimelineCard(
                   key: ValueKey(item.id),
                   bangumiItem: item,
