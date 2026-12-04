@@ -7,7 +7,6 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:acg_diary/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:acg_diary/bean/card/bangumi_info_card.dart';
-import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/widget/collect_button.dart';
 import 'package:acg_diary/bean/widget/embedded_native_control_area.dart';
 import 'package:acg_diary/bean/widget/header_blur_background.dart';
@@ -15,7 +14,6 @@ import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/pages/info/info_actions_menu.dart';
 import 'package:acg_diary/pages/info/info_controller.dart';
 import 'package:acg_diary/pages/info/info_tabview.dart';
-import 'package:acg_diary/pages/info/rating_review_dialog.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/platform/desktop_window_config.dart';
 import 'package:acg_diary/services/storage/storage.dart';
@@ -39,7 +37,6 @@ class _InfoPageState extends State<InfoPage>
     with SingleTickerProviderStateMixin {
   static const List<String> _infoTabs = <String>[
     '概览',
-    '吐槽',
     '角色',
     '关联',
     '制作人员',
@@ -51,10 +48,7 @@ class _InfoPageState extends State<InfoPage>
   late final TabController infoTabController;
   late final bool showRating;
 
-  bool commentsIsLoading = false;
   bool charactersIsLoading = false;
-  bool commentsQueryTimeout = false;
-  bool commentsHasLoaded = false;
   bool charactersQueryTimeout = false;
   bool charactersIsEmpty = false;
   bool staffIsLoading = false;
@@ -145,69 +139,11 @@ class _InfoPageState extends State<InfoPage>
     }
   }
 
-  Future<void> loadMoreComments({bool loadMore = false}) async {
-    if (commentsIsLoading) return;
-    setState(() {
-      commentsIsLoading = true;
-      commentsQueryTimeout = false;
-    });
-    try {
-      await infoController.queryBangumiCommentsByID(
-          infoController.bangumiItem.id,
-          refresh: !loadMore);
-      if (mounted) {
-        setState(() {
-          commentsIsLoading = false;
-          commentsHasLoaded = true;
-        });
-      }
-    } catch (e) {
-      KazumiLogger().e('InfoPage: failed to load comments', error: e);
-      if (mounted) {
-        setState(() {
-          commentsIsLoading = false;
-          commentsQueryTimeout = true;
-        });
-      }
-    }
-  }
-
-  Future<void> _openReviewEditor() async {
-    final token =
-        GStorage.getSetting(SettingsKeys.bangumiAccessToken).toString().trim();
-    if (token.isEmpty) {
-      KazumiDialog.showToast(message: '请先在同步设置中绑定 Bangumi');
-      return;
-    }
-    final localType = infoController.collectController
-        .getCollectType(infoController.bangumiItem);
-    if (localType == 0) {
-      KazumiDialog.showToast(message: '请先追番');
-      return;
-    }
-    final editing =
-        infoController.bangumiItem.interest?.hasReviewContent ?? false;
-    final submitted = await showRatingReviewDialog(
-      context,
-      bangumiItem: infoController.bangumiItem,
-      onSubmit: (review) =>
-          infoController.rateBangumi(review, localType: localType),
-    );
-    if (submitted == true && mounted) {
-      setState(() {});
-      KazumiDialog.showToast(
-        context: context,
-        message: editing ? '吐槽已更新' : '吐槽已发表',
-      );
-    }
-  }
-
   @override
   void initState() {
     super.initState();
     infoController.bangumiItem = widget.inputBangumiItem;
     infoController.characterList.clear();
-    infoController.clearComments();
     infoController.staffList.clear();
     infoController.clearRelations();
     if (_needsBangumiInfoRefresh(infoController.bangumiItem)) {
@@ -221,20 +157,17 @@ class _InfoPageState extends State<InfoPage>
 
   void onInfoTabChanged() {
     final index = infoTabController.index;
-    if (index == 1) {
-      onCommentsTabSelected();
-    }
-    if (index == 2 &&
+    if (index == 1 &&
         infoController.characterList.isEmpty &&
         !charactersIsLoading &&
         !charactersIsEmpty &&
         !charactersQueryTimeout) {
       loadCharacters();
     }
-    if (index == 3 && infoController.canLoadRelations) {
+    if (index == 2 && infoController.canLoadRelations) {
       loadRelations();
     }
-    if (index == 4 &&
+    if (index == 3 &&
         infoController.staffList.isEmpty &&
         !staffIsLoading &&
         !staffIsEmpty &&
@@ -243,30 +176,10 @@ class _InfoPageState extends State<InfoPage>
     }
   }
 
-  Future<void> onCommentsTabSelected() async {
-    final interest = infoController.bangumiItem.interest;
-    final token =
-        GStorage.getSetting(SettingsKeys.bangumiAccessToken).toString().trim();
-    if (interest != null && token.isNotEmpty) {
-      final updated = await infoController.fillInterestUserProfileIfNeeded();
-      if (!mounted) return;
-      if (updated) {
-        setState(() {});
-      }
-    }
-    if (infoController.commentsList.isEmpty &&
-        !commentsIsLoading &&
-        !commentsHasLoaded &&
-        !commentsQueryTimeout) {
-      loadMoreComments();
-    }
-  }
-
   @override
   void dispose() {
     infoTabController.removeListener(onInfoTabChanged);
     infoController.characterList.clear();
-    infoController.clearComments();
     infoController.staffList.clear();
     infoController.clearRelations();
     infoTabController.dispose();
@@ -421,18 +334,12 @@ class _InfoPageState extends State<InfoPage>
           return InfoTabView(
             tabController: infoTabController,
             bangumiItem: infoController.bangumiItem,
-            commentsQueryTimeout: commentsQueryTimeout,
-            commentsHasLoaded: commentsHasLoaded,
             charactersQueryTimeout: charactersQueryTimeout,
             charactersIsEmpty: charactersIsEmpty,
             staffQueryTimeout: staffQueryTimeout,
             staffIsEmpty: staffIsEmpty,
-            loadMoreComments: loadMoreComments,
             loadCharacters: loadCharacters,
             loadStaff: loadStaff,
-            commentsList: infoController.commentsList.toList(growable: false),
-            commentsIsLoading: commentsIsLoading,
-            onWriteReview: _openReviewEditor,
             characterList: infoController.characterList,
             staffList: infoController.staffList,
             relationList: infoController.relationList,

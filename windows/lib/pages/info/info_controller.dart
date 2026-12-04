@@ -1,13 +1,10 @@
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
-import 'package:acg_diary/modules/bangumi/bangumi_interest.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_relation.dart';
-import 'package:acg_diary/modules/bangumi/bangumi_review.dart';
 import 'package:acg_diary/pages/collect/collect_controller.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:mobx/mobx.dart';
 import 'package:acg_diary/services/logging/logger.dart';
-import 'package:acg_diary/modules/comments/comment_item.dart';
 import 'package:acg_diary/modules/characters/character_item.dart';
 import 'package:acg_diary/modules/staff/staff_item.dart';
 
@@ -23,9 +20,6 @@ abstract class _InfoController with Store {
 
   @observable
   bool isLoading = false;
-
-  @observable
-  var commentsList = ObservableList<CommentItem>();
 
   @observable
   var characterList = ObservableList<CharacterItem>();
@@ -46,49 +40,6 @@ abstract class _InfoController with Store {
   bool relationsHasLoaded = false;
 
   int _relationRequestGeneration = 0;
-
-  bool _isFillingInterestUserProfile = false;
-
-  int _commentsOffset = 0;
-
-  void clearComments() {
-    commentsList.clear();
-    _commentsOffset = 0;
-  }
-
-  Future<bool> fillInterestUserProfileIfNeeded() async {
-    final interest = bangumiItem.interest;
-    if (interest == null || interest.hasUserProfile) {
-      return false;
-    }
-    if (_isFillingInterestUserProfile) {
-      return false;
-    }
-    _isFillingInterestUserProfile = true;
-    try {
-      final user = await BangumiApi.getCurrentUser();
-      if (user == null) {
-        return false;
-      }
-      bangumiItem.interest = interest.copyWithUser(user: user);
-      await collectController.updateLocalCollect(bangumiItem);
-      return true;
-    } catch (e) {
-      KazumiLogger()
-          .e('InfoController: failed to fill interest user profile', error: e);
-      return false;
-    } finally {
-      _isFillingInterestUserProfile = false;
-    }
-  }
-
-  void _removeCurrentUserFromPublicComments() {
-    final interest = bangumiItem.interest;
-    if (interest == null) return;
-    final userId = interest.user?.id;
-    if (userId == null) return;
-    commentsList.removeWhere((item) => item.user.id == userId);
-  }
 
   Future<void> queryBangumiInfoByID(int id, {String type = "init"}) async {
     isLoading = true;
@@ -132,51 +83,6 @@ abstract class _InfoController with Store {
       }
     }
     await collectController.updateLocalCollect(bangumiItem);
-  }
-
-  Future<void> queryBangumiCommentsByID(int id, {bool refresh = true}) async {
-    await _updateBangumiCommentsByID(
-      id,
-      refresh: refresh,
-      clearBeforeFetch: true,
-    );
-  }
-
-  Future<void> _updateBangumiCommentsByID(
-    int id, {
-    required bool refresh,
-    required bool clearBeforeFetch,
-  }) async {
-    if (refresh) {
-      if (clearBeforeFetch) {
-        clearComments();
-      }
-    }
-    final offset = refresh ? 0 : _commentsOffset;
-    await BangumiApi.getBangumiCommentsByID(id, offset: offset).then((value) {
-      if (refresh && !clearBeforeFetch) {
-        commentsList = ObservableList<CommentItem>.of(value.commentList);
-      } else {
-        commentsList.addAll(value.commentList);
-      }
-      _commentsOffset = refresh
-          ? value.commentList.length
-          : _commentsOffset + value.commentList.length;
-      _removeCurrentUserFromPublicComments();
-    });
-    KazumiLogger().i(
-        'InfoController: loaded comments list length ${commentsList.length}, offset $_commentsOffset');
-  }
-
-  Future<void> refreshBangumiCommentsSilently(int id) async {
-    if (commentsList.isEmpty) {
-      return;
-    }
-    await _updateBangumiCommentsByID(
-      id,
-      refresh: true,
-      clearBeforeFetch: false,
-    );
   }
 
   Future<void> queryBangumiCharactersByID(int id) async {
@@ -260,29 +166,4 @@ abstract class _InfoController with Store {
   bool _isCurrentRelationRequest(int requestGeneration, int subjectId) =>
       requestGeneration == _relationRequestGeneration &&
       bangumiItem.id == subjectId;
-
-  Future<bool> rateBangumi(BangumiReview review,
-      {required int localType}) async {
-    final updated = await BangumiApi.addOrUpdateBangumiEvaluationBySubjectID(
-      bangumiItem.id,
-      localType,
-      comment: review.comment,
-      rate: review.score,
-      tags: review.tags,
-    );
-    if (!updated) return false;
-
-    bangumiItem.interest = BangumiInterest.mergeLocalSubmission(
-      previous: bangumiItem.interest,
-      rate: review.score,
-      comment: review.comment,
-      tags: review.tags,
-    );
-    await collectController.updateLocalCollect(bangumiItem);
-    await fillInterestUserProfileIfNeeded();
-    _removeCurrentUserFromPublicComments();
-    await refreshBangumiCommentsSilently(bangumiItem.id);
-    await refreshBangumiInfoByID(bangumiItem.id);
-    return true;
-  }
 }
