@@ -1,15 +1,11 @@
+import 'package:acg_diary/services/network/mirror_source.dart';
+
 abstract final class BangumiImageUrlRewriter {
   static const _apiImageKinds = {'subjects', 'characters', 'persons'};
 
   static Uri rewrite(Uri uri) {
     if (!isBangumiImage(uri)) return uri;
-
-    final sourceUrl =
-        uri.host + uri.path + (uri.hasQuery ? '?${uri.query}' : '');
-    return Uri.https('wsrv.nl', '/', {
-      'url': sourceUrl,
-      if (uri.path.toLowerCase().endsWith('.gif')) 'n': '-1',
-    });
+    return MirrorSource.current.mirrorImage(uri);
   }
 
   static bool _isHttp(Uri uri) => uri.scheme == 'http' || uri.scheme == 'https';

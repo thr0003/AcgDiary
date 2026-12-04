@@ -48,6 +48,17 @@ const List<_SettingsGroup> _settingsGroups = [
     ],
   ),
   _SettingsGroup(
+    title: '网络',
+    categories: [
+      _SettingsCategory(
+        label: '网络设置',
+        description: '番剧接口、图片加速与镜像',
+        icon: Icons.wifi_rounded,
+        path: '/tab/settings/network',
+      ),
+    ],
+  ),
+  _SettingsGroup(
     title: '数据',
     categories: [
       _SettingsCategory(

@@ -5,6 +5,7 @@ import 'package:acg_diary/pages/about/about_module.dart';
 import 'package:acg_diary/pages/logs/logs_page.dart';
 import 'package:acg_diary/pages/settings/data_backup_page.dart';
 import 'package:acg_diary/pages/settings/interface_settings.dart';
+import 'package:acg_diary/pages/settings/network_settings_page.dart';
 import 'package:acg_diary/pages/settings/settings_page.dart';
 import 'package:acg_diary/pages/settings/storage_settings.dart';
 import 'package:acg_diary/pages/settings/displaymode_settings.dart';
@@ -24,6 +25,10 @@ void _registerSettingsPanes(ModularContext sub) {
       child: (context, state) => const InterfaceSettingsPage(),
     )
     ..route('/data', child: (context, state) => const DataBackupPage())
+    ..route(
+      '/network',
+      child: (context, state) => const NetworkSettingsPage(),
+    )
     ..route(
       '/storage',
       child: (context, state) => const StorageSettingsPage(),
