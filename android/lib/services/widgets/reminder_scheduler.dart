@@ -64,9 +64,7 @@ class ReminderScheduler {
   }
 
   Future<void> _fire(ReminderItem reminder) async {
-    final detail = reminder.subtitle.trim().isEmpty
-        ? reminder.scheduleLabel
-        : '${reminder.subtitle.trim()} · ${reminder.scheduleLabel}';
+    final detail = reminder.scheduleLabel;
     final shown = await DesktopNotification.show(
       title: '该追番啦',
       body: '${reminder.title} · $detail',

@@ -19,10 +19,11 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
     SettingsKeys.exitBehavior,
   ).clamp(0, _exitBehaviorTitles.length - 1);
 
+  // 启动页只留「日记」和「数据库」两个主界面；
+  // 计划表 / 小组件 / 设置都不再作为可选启动页。
   static const Map<String, String> defaultPageMap = {
     '/tab/diary/': '日记',
-    '/tab/anime/': '番剧',
-    '/tab/settings/': '设置',
+    '/tab/anime/': '数据库',
   };
 
   @override

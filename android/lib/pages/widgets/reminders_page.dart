@@ -34,10 +34,7 @@ class _RemindersPageState extends State<RemindersPage> {
   }
 
   Future<void> _openEditor({ReminderItem? reminder}) async {
-    final result = await showDialog<_ReminderDraft>(
-      context: context,
-      builder: (_) => _ReminderDialog(reminder: reminder),
-    );
+    final result = await _showReminderDialog(context, reminder: reminder);
     if (result == null || !mounted) return;
     if (result.delete && reminder != null) {
       await WidgetStore.instance.deleteReminder(reminder.id);
@@ -48,7 +45,7 @@ class _RemindersPageState extends State<RemindersPage> {
     final saved = ReminderItem(
       id: reminder?.id ?? 'reminder-$now',
       title: result.title.trim(),
-      subtitle: result.subtitle.trim(),
+      subtitle: reminder?.subtitle ?? '',
       weekday: result.weekday,
       hour: result.hour,
       minute: result.minute,
@@ -138,10 +135,7 @@ class _ReminderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final subtitle = [
-      reminder.scheduleLabel,
-      if (reminder.subtitle.trim().isNotEmpty) reminder.subtitle.trim(),
-    ].join(' · ');
+    final detail = reminder.scheduleLabel;
     return Material(
       color: colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(16),
@@ -169,7 +163,7 @@ class _ReminderCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      reminder.enabled ? subtitle : '$subtitle · 已关闭',
+                      reminder.enabled ? detail : '$detail · 已关闭',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -189,10 +183,193 @@ class _ReminderCard extends StatelessWidget {
   }
 }
 
+/// 自绘进场：轻微放大 + 淡入，比默认弹窗更利落。
+Future<_ReminderDraft?> _showReminderDialog(
+  BuildContext context, {
+  ReminderItem? reminder,
+}) {
+  return showGeneralDialog<_ReminderDraft>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭',
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    transitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (context, _, _) => _ReminderDialog(reminder: reminder),
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+/// 重复规则选择：手机走底部弹层，宽屏走居中弹窗。
+Future<int?> _showWeekdayPicker(BuildContext context, int current) {
+  final body = _WeekdayPickerBody(current: current);
+  if (MediaQuery.sizeOf(context).width < 600) {
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: SingleChildScrollView(child: body),
+      ),
+    );
+  }
+  return showGeneralDialog<int>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭',
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    transitionDuration: const Duration(milliseconds: 180),
+    pageBuilder: (context, _, _) => Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: SizedBox(width: 300, child: body),
+    ),
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _WeekdayPickerBody extends StatelessWidget {
+  const _WeekdayPickerBody({required this.current});
+
+  final int current;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final rows = <(int, String)>[
+      (0, '每日'),
+      for (var day = 1; day <= 7; day++) (day, '每${weekdayLabel(day)}'),
+    ];
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (value, label) in rows)
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.of(context).pop(value),
+                child: SizedBox(
+                  height: 48,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: value == current
+                                  ? colors.primary
+                                  : colors.onSurface,
+                              fontWeight: value == current
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        if (value == current)
+                          Icon(Icons.check, size: 18, color: colors.primary),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 一行「标签 — 当前值 ›」，点击弹出选择。
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: SizedBox(
+        height: 48,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                value,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ReminderDraft {
   const _ReminderDraft({
     required this.title,
-    required this.subtitle,
     required this.weekday,
     required this.hour,
     required this.minute,
@@ -200,7 +377,6 @@ class _ReminderDraft {
   });
 
   final String title;
-  final String subtitle;
   final int weekday;
   final int hour;
   final int minute;
@@ -220,9 +396,6 @@ class _ReminderDialogState extends State<_ReminderDialog> {
   late final TextEditingController _title = TextEditingController(
     text: widget.reminder?.title ?? '',
   );
-  late final TextEditingController _subtitle = TextEditingController(
-    text: widget.reminder?.subtitle ?? '',
-  );
   late int _weekday = widget.reminder?.weekday ?? 0;
   late TimeOfDay _time = TimeOfDay(
     hour: widget.reminder?.hour ?? 20,
@@ -232,8 +405,14 @@ class _ReminderDialogState extends State<_ReminderDialog> {
   @override
   void dispose() {
     _title.dispose();
-    _subtitle.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickWeekday() async {
+    final picked = await _showWeekdayPicker(context, _weekday);
+    if (picked != null && mounted) {
+      setState(() => _weekday = picked);
+    }
   }
 
   Future<void> _pickTime() async {
@@ -247,7 +426,6 @@ class _ReminderDialogState extends State<_ReminderDialog> {
     Navigator.of(context).pop(
       _ReminderDraft(
         title: _title.text,
-        subtitle: _subtitle.text,
         weekday: _weekday,
         hour: _time.hour,
         minute: _time.minute,
@@ -261,88 +439,88 @@ class _ReminderDialogState extends State<_ReminderDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isNew = widget.reminder == null;
-    return AlertDialog(
-      title: Text(isNew ? '新建提醒' : '编辑提醒'),
-      content: SizedBox(
-        width: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _title,
-              autofocus: true,
-              maxLength: 40,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: '提醒内容',
-                hintText: '番剧名',
+    final dayLabel = _weekday == 0 ? '每日' : '每${weekdayLabel(_weekday)}';
+    final timeLabel = '${pad2(_time.hour)}:${pad2(_time.minute)}';
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                isNew ? '新建提醒' : '编辑提醒',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            TextField(
-              controller: _subtitle,
-              maxLength: 40,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: '副标题（可留空）',
-                hintText: '第 12 话',
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _weekday,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: '重复'),
-                    items: [
-                      const DropdownMenuItem(value: 0, child: Text('每日')),
-                      for (var day = 1; day <= 7; day++)
-                        DropdownMenuItem(
-                          value: day,
-                          child: Text('每${weekdayLabel(day)}'),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _weekday = value ?? 0),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _title,
+                autofocus: isNew,
+                maxLength: 40,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) {
+                  if (_title.text.trim().isNotEmpty) _submit();
+                },
+                style: theme.textTheme.bodyLarge,
+                decoration: InputDecoration(
+                  labelText: '提醒内容',
+                  hintText: '番剧名',
+                  counterText: '',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: colors.outlineVariant),
                   ),
                 ),
-                const SizedBox(width: 12),
-                TextButton(
-                  onPressed: _pickTime,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 52),
-                    foregroundColor: colors.onSurface,
-                  ),
-                  child: Text(
-                    '${pad2(_time.hour)}:${pad2(_time.minute)}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(height: 8),
+              _SettingRow(label: '重复', value: dayLabel, onTap: _pickWeekday),
+              _SettingRow(label: '时间', value: timeLabel, onTap: _pickTime),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (!isNew)
+                    TextButton(
+                      onPressed: () => _submit(delete: true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.error,
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('删除'),
                     ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    child: const Text('取消'),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    onPressed: _title.text.trim().isEmpty ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                    ),
+                    child: Text(isNew ? '新建' : '保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        if (!isNew)
-          TextButton(
-            onPressed: () => _submit(delete: true),
-            style: TextButton.styleFrom(foregroundColor: colors.error),
-            child: const Text('删除'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(isNew ? '新建' : '保存'),
-        ),
-      ],
     );
   }
 }

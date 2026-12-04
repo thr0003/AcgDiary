@@ -16,6 +16,24 @@ import 'package:acg_diary/services/library/widget_store.dart';
 const Color _awardBarColor = Color(0xFF9A3412);
 const Color _titleBarColor = Color(0xFF041220);
 
+/// 画布底色：中性灰。不跟主题走，保证手机 / 桌面、浅色 / 深色下导出一致。
+const Color _canvasBackground = Color(0xFF2F2F2F);
+
+/// 格子圆角，画布单位（1920 宽基准）。
+const double _cellRadius = 16;
+
+/// 海报画布：宽固定 1920，高度随内容自然延展。
+///
+/// 版面里所有尺寸（间距、字号、条高）都以这个画布为基准，预览只是把
+/// 整张画布等比缩小显示，所以手机 / 平板 / 桌面看到的比例一致，
+/// 导出 PNG 也与屏幕尺寸、分辨率无关。
+const double _canvasWidth = 1920;
+
+/// 版式按 1080 宽的设计稿等比放大到当前画布。
+const double _canvasScale = _canvasWidth / 1080;
+const double _canvasPadding = 24 * _canvasScale;
+const double _gap = 24 * _canvasScale;
+
 /// 最佳盘点海报预览：项目标题 + 3/4 列照片墙 + 底部保存 PNG。
 class AwardPosterPage extends StatefulWidget {
   const AwardPosterPage({super.key, required this.projectId});
@@ -27,8 +45,6 @@ class AwardPosterPage extends StatefulWidget {
 }
 
 class _AwardPosterPageState extends State<AwardPosterPage> {
-  static const double _gap = 10;
-
   final GlobalKey _posterKey = GlobalKey();
 
   AwardProject? _project;
@@ -91,7 +107,7 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
           _posterKey.currentContext?.findRenderObject()
               as RenderRepaintBoundary?;
       if (boundary == null) return;
-      final image = await boundary.toImage(pixelRatio: 3);
+      final image = await boundary.toImage(pixelRatio: 2);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) return;
       final bytes = data.buffer.asUint8List();
@@ -185,61 +201,68 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
           children: [
             Expanded(
               // 不用滚动：整张海报按可用高度等比缩小，一屏永远看得全。
-              // FittedBox 只缩放显示，RepaintBoundary 里的版面仍是原尺寸，
-              // 所以导出的 PNG 不受预览缩放影响。
+              // FittedBox 只缩放显示，RepaintBoundary 里的版面仍是画布原尺寸
+              //（1920 × 内容高），所以导出的 PNG 不受预览缩放影响。
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final posterWidth = constraints.maxWidth < 1080
-                        ? constraints.maxWidth
-                        : 1080.0;
-                    return Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: SizedBox(
-                          width: posterWidth,
-                          child: RepaintBoundary(
-                            key: _posterKey,
-                            child: Container(
-                              color: theme.scaffoldBackgroundColor,
-                              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                              child: Column(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      4,
-                                      6,
-                                      4,
-                                      18,
-                                    ),
-                                    child: Text(
-                                      project.name,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.headlineMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: _scaled(
-                                              theme
-                                                      .textTheme
-                                                      .headlineMedium
-                                                      ?.fontSize ??
-                                                  28,
-                                            ),
-                                          ),
-                                    ),
+                child: Center(
+                  // 画布底色和页面背景几乎一样，描一圈淡淡的边标出纸面范围。
+                  // 边框在 RepaintBoundary 外面，不会进导出的 PNG。
+                  child: Container(
+                    foregroundDecoration: BoxDecoration(
+                      border: Border.all(
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.24,
+                        ),
+                        width: 1,
+                      ),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: _canvasWidth,
+                        child: RepaintBoundary(
+                          key: _posterKey,
+                          child: Container(
+                            color: _canvasBackground,
+                            padding: const EdgeInsets.fromLTRB(
+                              _canvasPadding,
+                              _canvasPadding * 2 / 3,
+                              _canvasPadding,
+                              _canvasPadding * 4 / 3,
+                            ),
+                            child: Column(
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    _canvasPadding / 2,
+                                    _canvasPadding * 3 / 4,
+                                    _canvasPadding / 2,
+                                    _canvasPadding * 5 / 3,
                                   ),
-                                  _buildGrid(project, cols),
-                                ],
-                              ),
+                                  child: Text(
+                                    project.name,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.headlineMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.2,
+                                          // 固定基准字号，不跟随系统字号设置，
+                                          // 否则不同设备导出的海报会不一样。
+                                          fontSize: _scaled(72 * _canvasScale),
+                                        ),
+                                  ),
+                                ),
+                                _buildGrid(project, cols),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -269,7 +292,7 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final cellWidth = (width - _gap * (cols - 1)) / cols;
-        // 2:3 贴住大多数番剧封面的比例，contain 后基本不留边。
+        // 2:3 贴住大多数番剧封面的比例，cover 填满格子，条和图同宽。
         final coverHeight = cellWidth * 3 / 2;
         // 奖项条 / 番名条叠在封面里，格子高就是封面高。
         final cellHeight = coverHeight;
@@ -374,7 +397,7 @@ class _FontButton extends StatelessWidget {
   }
 }
 
-/// 海报里的一格：封面完整显示（contain，2:3），顶部橙条奖项、底部深蓝条番名，
+/// 海报里的一格：封面填满 2:3 格子（cover），顶部橙条奖项、底部深蓝条番名，
 /// 两条各自从图片边缘往图里渐隐；条高跟着字号走，大字也压得住。
 class _PosterCell extends StatelessWidget {
   const _PosterCell({
@@ -392,70 +415,102 @@ class _PosterCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final hasCover =
-        award.coverPath.isNotEmpty || award.coverUrl.isNotEmpty;
-    // 标题最多两行，条高跟着字号走：100% 时 56，250% 时约 98。
-    // 上下两条合计不超过格子高的九成，窄窗口 / 超大字时也不会互相压住。
-    final barHeight = math.min(
-      math.max(56.0, 15 * fontScale * 2.6),
-      coverHeight * 0.45,
+    final hasCover = award.coverPath.isNotEmpty || award.coverUrl.isNotEmpty;
+    final textWidth = math.max(0.0, cellWidth - 48 * _canvasScale);
+    // 奖项名只走一行（放不下时等比缩小，绝不拆成「最佳动 / 画」）；
+    // 番名最多两行。字号、内边距按画布等比标定，两条高度分别按行数算，
+    // 合计最多占封面 68%，3 列这种窄格子也不会把封面糊死。
+    final awardBarHeight = math.min(
+      math.max(
+        56 * _canvasScale,
+        36 * _canvasScale * fontScale * 1.45 + 24 * _canvasScale,
+      ),
+      coverHeight * 0.28,
+    );
+    final titleBarHeight = math.min(
+      math.max(
+        72 * _canvasScale,
+        32 * _canvasScale * fontScale * 1.18 * 2 + 24 * _canvasScale,
+      ),
+      coverHeight * 0.40,
     );
     return SizedBox(
       width: cellWidth,
       height: coverHeight,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (hasCover)
-            WidgetCoverTile(
-              path: award.coverPath,
-              url: award.coverUrl,
-              fit: BoxFit.contain,
-            )
-          else
-            ColoredBox(color: colors.surfaceContainerHighest),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: barHeight,
-            child: _bar(
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                // 前 55% 保持接近实色，之后才渐隐，整条看起来才够深。
-                colors: [
-                  _awardBarColor,
-                  Color(0xF29A3412),
-                  Color(0x339A3412),
-                ],
-                stops: [0.0, 0.55, 1.0],
-              ),
-              text: award.title,
-              fontSize: 15 * fontScale,
+      // 预览会按小数比例缩放，条和图的边界一旦落在半个像素上，
+      // Skia 抗锯齿会让最外一列条半透明，透出下面白色的封面边缘，
+      // 看起来就是「条比图窄一点、两边露白」。这里把整格裁剪，
+      // 同时让图和两条各向外多画 4px，边缘的抗锯齿部分落到裁剪区外，
+      // 条与图就严格同宽、同边；圆角也由这层裁剪统一给出。
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(_cellRadius),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            // 封面同样向外多铺 4px，让图片自身的抗锯齿边缘也落到裁剪区外，
+            // 可见范围里不会出现「图比条多出半像素」的浅色缝。
+            Positioned(
+              left: -4,
+              right: -4,
+              top: -4,
+              bottom: -4,
+              child: hasCover
+                  ? WidgetCoverTile(
+                      path: award.coverPath,
+                      url: award.coverUrl,
+                      fit: BoxFit.cover,
+                    )
+                  : ColoredBox(color: colors.surfaceContainerHighest),
             ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: barHeight,
-            child: _bar(
-              gradient: const LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  _titleBarColor,
-                  Color(0xF2041220),
-                  Color(0x33041220),
-                ],
-                stops: [0.0, 0.55, 1.0],
+            Positioned(
+              left: -4,
+              right: -4,
+              top: -4,
+              height: awardBarHeight + 4,
+              child: _bar(
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  // 前 55% 保持接近实色，之后才渐隐，整条看起来才够深。
+                  colors: [
+                    _awardBarColor,
+                    Color(0xF29A3412),
+                    Color(0x339A3412),
+                  ],
+                  stops: [0.0, 0.55, 1.0],
+                ),
+                text: award.title,
+                fontSize: 36 * _canvasScale * fontScale,
+                textWidth: textWidth,
+                singleLine: true,
               ),
-              text: award.animeTitle,
-              fontSize: 14 * fontScale,
             ),
-          ),
-        ],
+            Positioned(
+              left: -4,
+              right: -4,
+              bottom: -4,
+              height: titleBarHeight + 4,
+              child: _bar(
+                gradient: const LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [
+                    _titleBarColor,
+                    Color(0xF2041220),
+                    Color(0x33041220),
+                  ],
+                  stops: [0.0, 0.55, 1.0],
+                ),
+                text: award.animeTitle,
+                fontSize: 32 * _canvasScale * fontScale,
+                textWidth: textWidth,
+                singleLine: false,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -464,25 +519,39 @@ class _PosterCell extends StatelessWidget {
     required Gradient gradient,
     required String text,
     required double fontSize,
+    required double textWidth,
+    required bool singleLine,
   }) {
+    final style = TextStyle(
+      color: Colors.white,
+      fontSize: fontSize,
+      height: 1.18,
+      fontWeight: FontWeight.w500,
+    );
+    final label = singleLine
+        // 单行不设宽约束，交给外层 FittedBox 缩到条内。
+        ? Text(text, maxLines: 1, softWrap: false, style: style)
+        : SizedBox(
+            width: textWidth,
+            child: Text(
+              text,
+              // 长标题折两行，超过两行才省略。
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: style,
+            ),
+          );
     return DecoratedBox(
       decoration: BoxDecoration(gradient: gradient),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.symmetric(
+          horizontal: 24 * _canvasScale,
+          vertical: 10 * _canvasScale,
+        ),
         child: Center(
-          child: Text(
-            text,
-            // 长标题折两行，超过两行才省略。
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: fontSize,
-              height: 1.18,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+          // 字号调太大时整块等比缩回条内，不会溢出或压到相邻格子。
+          child: FittedBox(fit: BoxFit.scaleDown, child: label),
         ),
       ),
     );
