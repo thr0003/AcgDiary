@@ -1,38 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/widget/error_widget.dart';
-import 'package:acg_diary/bean/widget/state_presentation.dart';
-import 'package:acg_diary/services/network/bangumi_acceleration.dart';
 
+/// 条目接口暂时取不到数据时的占位。
+///
+/// 以前这里带一个「加速设置」入口，网络设置整页砍掉后没有可跳的地方了，
+/// 只留重试。
 class BangumiMirrorErrorWidget extends StatelessWidget {
-  const BangumiMirrorErrorWidget({
-    super.key,
-    required this.onRetry,
-    this.onSettingsReturned,
-  });
+  const BangumiMirrorErrorWidget({super.key, required this.onRetry});
 
   final VoidCallback onRetry;
-  final VoidCallback? onSettingsReturned;
 
   @override
-  Widget build(BuildContext context) {
-    final acceleration = BangumiAcceleration.current;
-
-    return GeneralErrorWidget(
-      title: '暂时无法加载番剧',
-      errMsg: '请检查网络连接，或调整加速设置后重试。\n番剧条目加速：${acceleration.label}',
-      icon: Icons.cloud_off_rounded,
-      onRetry: onRetry,
-      actions: [
-        StateActionButton.tonal(
-          onPressed: () async {
-            await context.pushNamed('/tab/settings/');
-            onSettingsReturned?.call();
-          },
-          icon: Icons.tune_rounded,
-          text: '加速设置',
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => GeneralErrorWidget(
+    title: '暂时无法加载番剧',
+    errMsg: '请检查网络连接后重试。',
+    icon: Icons.cloud_off_rounded,
+    onRetry: onRetry,
+  );
 }

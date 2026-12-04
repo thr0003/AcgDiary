@@ -263,9 +263,6 @@ class _TimelinePageState extends State<TimelinePage> {
                                     onRetry: () => _controller.loadSeason(
                                       _controller.selectedDate,
                                     ),
-                                    onSettingsReturned: () {
-                                      if (mounted) setState(() {});
-                                    },
                                   ),
                                 ),
                               ),

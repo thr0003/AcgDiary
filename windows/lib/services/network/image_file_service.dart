@@ -7,7 +7,6 @@ import 'package:http/io_client.dart';
 import 'package:acg_diary/request/core/ech_transport.dart';
 import 'package:acg_diary/request/core/network_config.dart';
 import 'package:acg_diary/services/network/bangumi_image_url_rewriter.dart';
-import 'package:acg_diary/services/network/image_acceleration.dart';
 import 'package:acg_diary/services/network/image_file_response.dart';
 import 'package:acg_diary/utils/constants.dart' show bangumiHTTPHeader;
 
@@ -29,16 +28,10 @@ class ImageFileService extends FileService {
     Map<String, String>? headers,
   }) async {
     if (_closed) throw StateError('Image file service is closed');
-    final mode = ImageAcceleration.current;
-    var uri = Uri.parse(url);
-    final ech =
-        mode == ImageAcceleration.ech &&
-        BangumiImageUrlRewriter.isBangumiImage(uri);
-    if (ech) {
-      uri = uri.replace(scheme: 'https');
-    } else if (mode == ImageAcceleration.mirror) {
-      uri = BangumiImageUrlRewriter.rewrite(uri);
-    }
+    // 图片统一走 ECH：不再改写域名，也就没有第三方镜像能拿到图片请求。
+    final original = Uri.parse(url);
+    final ech = BangumiImageUrlRewriter.isBangumiImage(original);
+    final uri = ech ? original.replace(scheme: 'https') : original;
 
     final request = http.Request('GET', uri);
     final Future<http.StreamedResponse> Function(http.BaseRequest) send;

@@ -4,7 +4,6 @@ import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/utils/anime_season.dart';
 import 'package:acg_diary/repositories/collect_repository.dart';
 import 'package:acg_diary/services/library/library_store.dart';
-import 'package:acg_diary/services/network/bangumi_acceleration.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:mobx/mobx.dart';
 
@@ -47,9 +46,6 @@ abstract class _TimelineController with Store {
   @readonly
   TimelineSort _sort = TimelineSort.popularity;
 
-  bool get _bangumiMirrorEnabled =>
-      BangumiAcceleration.current == BangumiAcceleration.mirror;
-
   @action
   Future<void> loadSeason(DateTime date) async {
     if (isLoading) return;
@@ -78,15 +74,17 @@ abstract class _TimelineController with Store {
     }
   }
 
-  // MobX batches clear/addAll between awaits so observers never see a partial update.
+  // 条目接口固定优先 Kazumi 镜像，季度缓存也读镜像；拿不到再退回搜索。
   @action
   Future<void> _getSchedulesBySeason(DateTime date) async {
     final dateRange = AnimeSeason(date).toSeasonStartAndEnd();
-    if (_bangumiMirrorEnabled) {
+    try {
       bangumiCalendar.addAll(
         await BangumiApi.getBangumiMirrorSeasonCalendar(dateRange),
       );
       return;
+    } catch (_) {
+      // 镜像不可用时退回按标签搜索，慢一些但不会整页空掉。
     }
 
     const pageCount = 4;

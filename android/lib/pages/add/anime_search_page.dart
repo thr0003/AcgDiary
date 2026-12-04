@@ -135,7 +135,7 @@ class _AnimeSearchPageState extends State<AnimeSearchPage> {
         title: '输入番剧名开始搜索',
         actions: [
           Text(
-            '数据来自 Bangumi，可在设置里切换官方 API / 镜像',
+            '数据来自 Bangumi',
             style: theme.textTheme.labelSmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
