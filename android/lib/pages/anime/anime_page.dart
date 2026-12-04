@@ -404,11 +404,13 @@ class _AnimePageState extends State<AnimePage> {
           children: [
             _StatusTabs(selected: _status, onSelected: _setStatus),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              // 上下只留 2：按钮本身 38，整行 42（原 8 + 42 + 6 = 50）。
+              // 上方的状态标签页自带留白，这一行再垫 8 就空得厉害。
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
               // 顶部一行：左边统计，右边一排单按钮（标签 / 升降序 / 排序 / 视图），
               // 搜索按钮钉在最右边；点开搜索后整行换成输入框。
               child: SizedBox(
-                height: 42,
+                height: 38,
                 child: _searchOpen
                     ? _buildSearchField(context)
                     : _buildToolbar(context, entries.length),

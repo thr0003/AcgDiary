@@ -4,11 +4,11 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 final rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// 可选的启动页。顺序即设置页里的展示顺序。
+/// 只保留「日记」和「数据库」两个主界面；计划表 / 小组件 / 设置都不是启动页。
 /// 时间表已收纳进「小组件」，不再是 tab，故不在此列。
 const startupRoutes = <String>[
   '/tab/diary/',
   '/tab/anime/',
-  '/tab/settings/',
 ];
 
 const defaultStartupRoute = '/tab/diary/';

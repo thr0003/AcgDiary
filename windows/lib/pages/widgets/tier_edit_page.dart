@@ -29,6 +29,15 @@ class _TierEditPageState extends State<TierEditPage> {
 
   static const double _rowHeight = 96;
 
+  /// 行首色块宽度。
+  static const double _headerWidth = 96;
+
+  /// 窄屏（手机竖屏）一行矮一点，同样高度里能多露一部封面。
+  static const double _rowHeightCompact = 78;
+  static const double _coverHeightCompact = 78;
+  static const double _coverWidthCompact = 54;
+  static const double _headerWidthCompact = 78;
+
   /// 卡片之间的实缝。以前这里塞的是 14px 宽的落点槽，缝宽了就难看，
   /// 现在落点按指针横坐标实时算（见 [_TierItemsArea]），缝只负责好看。
   static const double _cellGap = 4;
@@ -69,7 +78,10 @@ class _TierEditPageState extends State<TierEditPage> {
   void _moveItem(String itemId, String targetTierId, int index) {
     final project = _project;
     if (project == null) return;
-    final tiers = [for (final group in project.tiers) group.copyWith(items: [...group.items])];
+    final tiers = [
+      for (final group in project.tiers)
+        group.copyWith(items: [...group.items]),
+    ];
     final pool = [...project.pool];
 
     TierItem? moved;
@@ -265,10 +277,8 @@ class _TierEditPageState extends State<TierEditPage> {
   Future<void> _showAddSheet() async {
     await showDialog<void>(
       context: context,
-      builder: (_) => _AddItemDialog(
-        isAdded: _isAdded,
-        onPickAnime: _addAnimeToPool,
-      ),
+      builder: (_) =>
+          _AddItemDialog(isAdded: _isAdded, onPickAnime: _addAnimeToPool),
     );
   }
 
@@ -276,10 +286,7 @@ class _TierEditPageState extends State<TierEditPage> {
     final action = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: Text(
-          item.title,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        title: Text(item.title, style: Theme.of(context).textTheme.titleMedium),
         children: [
           if (fromTierId.isNotEmpty)
             SimpleDialogOption(
@@ -343,6 +350,11 @@ class _TierEditPageState extends State<TierEditPage> {
           builder: (context, constraints) {
             final contentWidth = (constraints.maxWidth - 32).clamp(0.0, 1100.0);
             final inset = (constraints.maxWidth - contentWidth) / 2;
+            final compact = constraints.maxWidth < 600;
+            final rowHeight = compact ? _rowHeightCompact : _rowHeight;
+            final coverWidth = compact ? _coverWidthCompact : _coverWidth;
+            final coverHeight = compact ? _coverHeightCompact : _coverHeight;
+            final headerWidth = compact ? _headerWidthCompact : _headerWidth;
             return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
               child: Column(
@@ -351,9 +363,10 @@ class _TierEditPageState extends State<TierEditPage> {
                   for (final group in project.tiers) ...[
                     _TierRow(
                       group: group,
-                      rowHeight: _rowHeight,
-                      coverWidth: _coverWidth,
-                      coverHeight: _coverHeight,
+                      rowHeight: rowHeight,
+                      coverWidth: coverWidth,
+                      coverHeight: coverHeight,
+                      headerWidth: headerWidth,
                       gap: _cellGap,
                       onAccept: (itemId, index) =>
                           _moveItem(itemId, group.id, index),
@@ -368,8 +381,9 @@ class _TierEditPageState extends State<TierEditPage> {
                   const SizedBox(height: 14),
                   _PoolSection(
                     pool: project.pool,
-                    coverWidth: _coverWidth,
-                    coverHeight: _coverHeight,
+                    coverWidth: coverWidth,
+                    coverHeight: coverHeight,
+                    headerWidth: headerWidth,
                     onAccept: (itemId, index) => _moveItem(itemId, '', index),
                     onAdd: _showAddSheet,
                     onItemTap: (item) => _showItemActions(item, ''),
@@ -390,6 +404,7 @@ class _TierRow extends StatelessWidget {
     required this.rowHeight,
     required this.coverWidth,
     required this.coverHeight,
+    required this.headerWidth,
     required this.gap,
     required this.onAccept,
     required this.onRename,
@@ -403,6 +418,7 @@ class _TierRow extends StatelessWidget {
   final double rowHeight;
   final double coverWidth;
   final double coverHeight;
+  final double headerWidth;
   final double gap;
   final void Function(String itemId, int index) onAccept;
   final VoidCallback onRename;
@@ -422,21 +438,37 @@ class _TierRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 行首色块：从夯到拉整页直角，不做圆角。
-          InkWell(
-            onTap: onRename,
-            child: Container(
-              width: 96,
-              color: labelColor,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                group.name,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
+          // 行内不再放三点按钮，档位操作（重命名 / 改颜色 / 插入 / 删除）
+          // 统一由点这块表头展开，省下的横向空间全给封面列表。
+          KazumiMenuButton(
+            style: const MenuStyle(alignment: AlignmentDirectional.topStart),
+            menuChildren: [
+              KazumiMenuItem(label: '重命名', onPressed: onRename),
+              KazumiMenuItem(label: '改颜色', onPressed: onChangeColor),
+              KazumiMenuItem(label: '下方插入', onPressed: onInsertBelow),
+              const KazumiMenuDivider(),
+              KazumiMenuItem(
+                label: '删除',
+                destructive: true,
+                onPressed: onDelete,
+              ),
+            ],
+            builder: (context, toggle) => InkWell(
+              onTap: toggle,
+              child: Container(
+                width: headerWidth,
+                color: labelColor,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  group.name,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -444,42 +476,14 @@ class _TierRow extends StatelessWidget {
           Expanded(
             child: Container(
               color: colors.surfaceContainerLow,
-              padding: const EdgeInsets.fromLTRB(3, 0, 2, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _TierItemsArea(
-                      items: group.items,
-                      coverWidth: coverWidth,
-                      coverHeight: coverHeight,
-                      gap: gap,
-                      onAccept: onAccept,
-                      onItemTap: onItemTap,
-                    ),
-                  ),
-                  KazumiMoreButton(
-                    tooltip: '档位操作',
-                    // 档位行很矮，热区收到 28，图标跟着降到 18。
-                    size: 28,
-                    iconSize: 18,
-                    menuChildren: [
-                      KazumiMenuItem(
-                        label: '改颜色',
-                        onPressed: onChangeColor,
-                      ),
-                      KazumiMenuItem(
-                        label: '下方插入',
-                        onPressed: onInsertBelow,
-                      ),
-                      const KazumiMenuDivider(),
-                      KazumiMenuItem(
-                        label: '删除',
-                        destructive: true,
-                        onPressed: onDelete,
-                      ),
-                    ],
-                  ),
-                ],
+              padding: const EdgeInsets.only(left: 3),
+              child: _TierItemsArea(
+                items: group.items,
+                coverWidth: coverWidth,
+                coverHeight: coverHeight,
+                gap: gap,
+                onAccept: onAccept,
+                onItemTap: onItemTap,
               ),
             ),
           ),
@@ -653,6 +657,7 @@ class _PoolSection extends StatelessWidget {
     required this.pool,
     required this.coverWidth,
     required this.coverHeight,
+    required this.headerWidth,
     required this.onAccept,
     required this.onAdd,
     required this.onItemTap,
@@ -661,6 +666,7 @@ class _PoolSection extends StatelessWidget {
   final List<TierItem> pool;
   final double coverWidth;
   final double coverHeight;
+  final double headerWidth;
   final void Function(String itemId, int index) onAccept;
   final VoidCallback onAdd;
   final void Function(TierItem item) onItemTap;
@@ -678,9 +684,9 @@ class _PoolSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 96,
+              width: headerWidth,
               child: Padding(
-                padding: const EdgeInsets.only(top: 30, left: 8),
+                padding: EdgeInsets.only(top: coverHeight * 0.3, left: 8),
                 child: Text(
                   '备选',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -736,10 +742,7 @@ class _PoolSection extends StatelessWidget {
 /// 原来还有「本地图片」tab，已按需求删掉 —— 本软件的「导入本地图片」
 /// 只留给日记，分级榜里的封面一律走 Bangumi。
 class _AddItemDialog extends StatefulWidget {
-  const _AddItemDialog({
-    required this.isAdded,
-    required this.onPickAnime,
-  });
+  const _AddItemDialog({required this.isAdded, required this.onPickAnime});
 
   final bool Function(int bangumiId) isAdded;
   final Future<void> Function(BangumiItem item) onPickAnime;
@@ -773,7 +776,7 @@ class _AddItemDialogState extends State<_AddItemDialog> {
     if (!mounted) return;
     if (page == null) {
       setState(() => _loading = false);
-      KazumiDialog.showToast(message: '搜索失败，请检查网络或镜像设置');
+      KazumiDialog.showToast(message: '搜索失败，请检查网络后重试');
       return;
     }
     setState(() {
@@ -890,11 +893,7 @@ class _AddItemDialogState extends State<_AddItemDialog> {
                             ),
                             const SizedBox(width: 12),
                             if (added)
-                              Icon(
-                                Icons.check,
-                                size: 17,
-                                color: colors.primary,
-                              )
+                              Icon(Icons.check, size: 17, color: colors.primary)
                             else
                               Icon(
                                 Icons.add,
@@ -911,5 +910,4 @@ class _AddItemDialogState extends State<_AddItemDialog> {
       ],
     );
   }
-
 }
