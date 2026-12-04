@@ -5,6 +5,9 @@ import 'package:acg_diary/utils/anime_season.dart';
 import 'package:acg_diary/repositories/collect_repository.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/network/bangumi_acceleration.dart';
+import 'package:acg_diary/services/network/automatic_priority.dart';
+import 'package:acg_diary/services/network/mirror_source.dart';
+import 'package:acg_diary/services/network/network_health.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:mobx/mobx.dart';
 
@@ -47,8 +50,17 @@ abstract class _TimelineController with Store {
   @readonly
   TimelineSort _sort = TimelineSort.popularity;
 
-  bool get _bangumiMirrorEnabled =>
-      BangumiAcceleration.current == BangumiAcceleration.mirror;
+  /// 季度时间表接口只有 Kazumi 镜像提供（`/kazumi/v1/calendar/season`），
+  /// anibt 没有，所以这里判断的是「能不能用 Kazumi 的季度缓存」。
+  bool get _bangumiMirrorEnabled {
+    if (MirrorSource.current != MirrorSource.kazumi) return false;
+    final mode = BangumiAcceleration.current;
+    if (mode == BangumiAcceleration.mirror) return true;
+    if (mode != BangumiAcceleration.auto) return false;
+    // 自动档：镜像优先，或 ECH 正在冷却时，直接吃镜像的季度缓存。
+    return !AutomaticPriority.current.isEchFirst ||
+        NetworkHealth.echCoolingDown;
+  }
 
   @action
   Future<void> loadSeason(DateTime date) async {

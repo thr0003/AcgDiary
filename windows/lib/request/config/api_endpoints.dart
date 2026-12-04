@@ -31,7 +31,8 @@ class ApiEndpoints {
   static const String latestApp =
       'https://api.github.com/repos/Predidit/Kazumi/releases/latest';
 
-  /// Bangumi 镜像测试后端
+  /// Kazumi 镜像后端：应用更新与季度时间表缓存在这里。
+  /// 接口镜像域名不从这里取，见 `MirrorSource`（Kazumi / anibt 可选）。
   static const String bangumiMirrorDomain = 'https://api.kazumi.fyi';
 
   /// Kazumi 镜像后端应用更新

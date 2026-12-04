@@ -9,6 +9,7 @@ import 'package:acg_diary/request/core/network_config.dart';
 import 'package:acg_diary/services/network/bangumi_image_url_rewriter.dart';
 import 'package:acg_diary/services/network/image_acceleration.dart';
 import 'package:acg_diary/services/network/image_file_response.dart';
+import 'package:acg_diary/services/network/network_health.dart';
 import 'package:acg_diary/utils/constants.dart' show bangumiHTTPHeader;
 
 class ImageFileService extends FileService {
@@ -29,11 +30,32 @@ class ImageFileService extends FileService {
     Map<String, String>? headers,
   }) async {
     if (_closed) throw StateError('Image file service is closed');
-    final mode = ImageAcceleration.current;
-    var uri = Uri.parse(url);
-    final ech =
-        mode == ImageAcceleration.ech &&
-        BangumiImageUrlRewriter.isBangumiImage(uri);
+    final uri = Uri.parse(url);
+    Object? lastError;
+    StackTrace? lastStack;
+    // 自动档会有两条候选，第一条失败就换第二条再试一次。
+    for (final mode in ImageAcceleration.plan(uri)) {
+      try {
+        final response = await _fetch(uri, mode, headers);
+        if (mode == ImageAcceleration.ech) NetworkHealth.reportEchSuccess();
+        return response;
+      } catch (error, stackTrace) {
+        lastError = error;
+        lastStack = stackTrace;
+        if (mode == ImageAcceleration.ech) NetworkHealth.reportEchFailure();
+      }
+    }
+    Error.throwWithStackTrace(lastError!, lastStack!);
+  }
+
+  Future<FileServiceResponse> _fetch(
+    Uri source,
+    ImageAcceleration mode,
+    Map<String, String>? headers,
+  ) async {
+    var uri = source;
+    final bangumiImage = BangumiImageUrlRewriter.isBangumiImage(source);
+    final ech = mode == ImageAcceleration.ech && bangumiImage;
     if (ech) {
       uri = uri.replace(scheme: 'https');
     } else if (mode == ImageAcceleration.mirror) {

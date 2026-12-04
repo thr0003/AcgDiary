@@ -79,13 +79,27 @@ class SettingsKeys {
   );
   static const imageAcceleration = SettingKey<String>(
     'imageAcceleration',
-    'ech',
+    'auto',
     group: SettingGroup.proxy,
   );
   // Unset modes inherit the old mirror switches (enabled by default).
   static const bangumiAcceleration = SettingKey<String>(
     'bangumiAcceleration',
     '',
+    group: SettingGroup.proxy,
+  );
+
+  /// 第三方镜像服务：kazumi / anibt（见 MirrorSource）。
+  static const mirrorSource = SettingKey<String>(
+    'mirrorSource',
+    'anibt',
+    group: SettingGroup.proxy,
+  );
+
+  /// 「自动」档先试哪条通道：echFirst / mirrorFirst（见 AutomaticPriority）。
+  static const automaticPriority = SettingKey<String>(
+    'automaticPriority',
+    'echFirst',
     group: SettingGroup.proxy,
   );
   static const enableSystemProxy = SettingKey<bool>(
@@ -193,6 +207,8 @@ class SettingsKeys {
     enableBangumiProxy,
     imageAcceleration,
     bangumiAcceleration,
+    mirrorSource,
+    automaticPriority,
     enableSystemProxy,
     defaultStartupPage,
     showWindowButton,
