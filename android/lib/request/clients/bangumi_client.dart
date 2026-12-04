@@ -1,15 +1,16 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:acg_diary/request/config/api_endpoints.dart';
 import 'package:acg_diary/request/core/dio_factory.dart';
 import 'package:acg_diary/request/core/ech_adapter.dart';
 import 'package:acg_diary/request/core/network_error_mapper.dart';
-import 'package:acg_diary/services/network/bangumi_acceleration.dart';
 import 'package:acg_diary/services/storage/storage.dart';
-import 'package:acg_diary/utils/bangumi_mirror_credentials.dart';
 import 'package:acg_diary/utils/constants.dart';
-import 'package:acg_diary/utils/crypto.dart';
+
+/// 请求走哪条路。
+///
+/// 条目类公开接口固定优先 Kazumi 镜像；镜像连不上时退回官方接口的 ECH 通道，
+/// 所以镜像挂掉只影响速度，不影响能不能用。
+enum _Route { direct, ech, mirror }
 
 class BangumiClient {
   BangumiClient._();
@@ -57,56 +58,90 @@ class BangumiClient {
   }) async {
     final uri = Uri.parse(url);
     final route = _route(uri, method, requiresAuth);
+
+    if (route == _Route.mirror) {
+      try {
+        return await _send(
+          method,
+          ApiEndpoints.bangumiMirrorDomain +
+              uri.path +
+              (uri.hasQuery ? '?${uri.query}' : ''),
+          route: _Route.mirror,
+          data: data,
+          queryParameters: queryParameters,
+          requiresAuth: requiresAuth,
+          accessToken: accessToken,
+          cancelToken: cancelToken,
+        );
+      } on DioException catch (e) {
+        // 镜像只在「连不上」时退回官方；4xx/5xx 说明镜像确实是这个答复，
+        // 再打一次官方只会把错误藏起来。
+        if (!_isTransportFailure(e)) {
+          throw await NetworkErrorMapper.mapException(e);
+        }
+      }
+    }
+
     try {
-      final response = await DioFactory.bangumiDio.request(
-        route == BangumiAcceleration.mirror
-            ? ApiEndpoints.bangumiMirrorDomain +
-                  uri.path +
-                  (uri.hasQuery ? '?${uri.query}' : '')
-            : url,
+      return await _send(
+        method,
+        url,
+        route: route == _Route.mirror ? _Route.ech : route,
         data: data,
         queryParameters: queryParameters,
-        options: Options(
-          method: method,
-          headers: _headers(
-            route: route,
-            requiresAuth: requiresAuth,
-            accessToken: accessToken,
-            method: method,
-            path: uri.path,
-            data: data,
-          ),
-          extra: route == BangumiAcceleration.ech ? echExtra : null,
-        ),
+        requiresAuth: requiresAuth,
+        accessToken: accessToken,
         cancelToken: cancelToken,
       );
-      return response.data;
     } on DioException catch (e) {
       throw await NetworkErrorMapper.mapException(e);
     }
   }
 
-  /// User-scoped requests always reach the official API over ECH.
-  BangumiAcceleration _route(Uri uri, String method, bool requiresAuth) {
+  Future<dynamic> _send(
+    String method,
+    String target, {
+    required _Route route,
+    required Object? data,
+    required Map<String, dynamic>? queryParameters,
+    required bool requiresAuth,
+    required String? accessToken,
+    required CancelToken? cancelToken,
+  }) async {
+    final response = await DioFactory.bangumiDio.request(
+      target,
+      data: data,
+      queryParameters: queryParameters,
+      options: Options(
+        method: method,
+        headers: _headers(
+          requiresAuth: requiresAuth,
+          accessToken: accessToken,
+        ),
+        extra: route == _Route.ech ? echExtra : null,
+      ),
+      cancelToken: cancelToken,
+    );
+    return response.data;
+  }
+
+  _Route _route(Uri uri, String method, bool requiresAuth) {
     if (!ApiEndpoints.bangumiPublicApiHosts.contains(uri.host)) {
-      return BangumiAcceleration.direct;
+      return _Route.direct;
     }
-    if (requiresAuth) return BangumiAcceleration.ech;
-    // 镜像对这些接口要求 X-Signature，而签名密钥由 CI 通过 --dart-define 注入，
-    // 本地构建是空字符串，走镜像只会拿回 401。统一改走 ECH 直连官方。
+    // 账号相关的请求只打官方接口，不经过任何第三方。
+    if (requiresAuth) return _Route.ech;
+    // 镜像对这些接口要 X-Signature，签名密钥由 CI 注入，本地构建是空字符串，
+    // 走镜像只会拿回 401。搜索与评论统一走 ECH 直连官方。
     if (_isProtectedMirrorPath(method, uri.path)) {
-      return BangumiAcceleration.ech;
+      return _Route.ech;
     }
-    return BangumiAcceleration.current;
+    return _Route.mirror;
   }
 
   Map<String, dynamic> _headers({
-    required BangumiAcceleration route,
     required bool requiresAuth,
     String? accessToken,
-    required String method,
-    required String path,
-    Object? data,
   }) {
     final headers = <String, dynamic>{...bangumiHTTPHeader};
     final bangumiSyncEnable = GStorage.getSetting(
@@ -119,21 +154,19 @@ class BangumiClient {
     if ((requiresAuth || bangumiSyncEnable) && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
-    if (route == BangumiAcceleration.mirror &&
-        _isProtectedMirrorPath(method, path)) {
-      final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final body = data == null ? '' : jsonEncode(data);
-      headers['X-AppId'] = bangumiMirrorCredentials['id'];
-      headers['X-Timestamp'] = timestamp;
-      headers['X-Signature'] = generateBangumiMirrorSearchSignature(
-        method: method,
-        path: path,
-        body: body,
-        timestamp: timestamp,
-      );
-    }
     return headers;
   }
+
+  /// 连不上（DNS、超时、证书）才值得换一条路重试。
+  bool _isTransportFailure(DioException e) => switch (e.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.connectionError ||
+    DioExceptionType.badCertificate ||
+    DioExceptionType.unknown => true,
+    _ => false,
+  };
 
   bool _isProtectedMirrorPath(String method, String path) {
     if (method == 'POST' && path == '/v0/search/subjects') {

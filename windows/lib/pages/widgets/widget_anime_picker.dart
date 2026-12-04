@@ -78,7 +78,7 @@ class _WidgetAnimePickerState extends State<WidgetAnimePicker> {
     if (!mounted) return;
     if (page == null) {
       setState(() => _loading = false);
-      KazumiDialog.showToast(message: '搜索失败，请检查网络或镜像设置');
+      KazumiDialog.showToast(message: '搜索失败，请检查网络后重试');
       return;
     }
     setState(() {

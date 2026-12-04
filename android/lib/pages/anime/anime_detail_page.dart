@@ -866,7 +866,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     final newCover = detail.images['large'] ?? detail.images['common'] ?? '';
     if (sameTarget && newCover.trim().isEmpty && entry.coverSource.isEmpty) {
       setState(() => _remapping = false);
-      KazumiDialog.showToast(message: '没拉到封面，检查网络或镜像设置后再试');
+      KazumiDialog.showToast(message: '没拉到封面，请检查网络后重试');
       return;
     }
     final ok = await showDialog<bool>(
@@ -906,7 +906,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       return;
     }
     if (!fetchedOk) {
-      KazumiDialog.showToast(message: '详情没拉全（网络或镜像），已按搜索结果更新');
+      KazumiDialog.showToast(message: '详情没拉全，已按搜索结果更新');
       return;
     }
     KazumiDialog.showToast(
@@ -931,7 +931,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     if (!mounted) return;
     if (detail == null) {
       setState(() => _refreshingInfo = false);
-      KazumiDialog.showToast(message: '拉取失败，检查网络或镜像设置');
+      KazumiDialog.showToast(message: '拉取失败，请检查网络后重试');
       return;
     }
     final saved = await LibraryStore.instance.remapAnime(entry.key, detail);

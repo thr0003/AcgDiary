@@ -72,22 +72,6 @@ class SettingsKeys {
     null,
     group: SettingGroup.interface,
   );
-  static const enableBangumiProxy = SettingKey<bool>(
-    _SettingBoxKey.enableBangumiProxy,
-    true,
-    group: SettingGroup.proxy,
-  );
-  static const imageAcceleration = SettingKey<String>(
-    'imageAcceleration',
-    'ech',
-    group: SettingGroup.proxy,
-  );
-  // Unset modes inherit the old mirror switches (enabled by default).
-  static const bangumiAcceleration = SettingKey<String>(
-    'bangumiAcceleration',
-    '',
-    group: SettingGroup.proxy,
-  );
   static const enableSystemProxy = SettingKey<bool>(
     _SettingBoxKey.enableSystemProxy,
     false,
@@ -190,9 +174,6 @@ class SettingsKeys {
     privateMode,
     oledEnhance,
     displayMode,
-    enableBangumiProxy,
-    imageAcceleration,
-    bangumiAcceleration,
     enableSystemProxy,
     defaultStartupPage,
     showWindowButton,
@@ -269,7 +250,6 @@ class _SettingBoxKey {
       oledEnhance = 'oledEnhance',
       displayMode = 'displayMode',
       enableGitProxy = 'enableGitProxy',
-      enableBangumiProxy = 'enableBangumiProxy',
       enableSystemProxy = 'enableSystemProxy',
       defaultStartupPage = 'defaultStartupPage',
       webDavEnable = 'webDavEnable',
