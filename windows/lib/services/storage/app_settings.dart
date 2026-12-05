@@ -22,15 +22,29 @@ class AppSettings {
   );
 
   /// 启动时自动拉取合并一次。
+  ///
+  /// **默认关闭**（2026-12-05 用户定）：每次冷启动都去连一次 WebDAV，
+  /// 在坚果云这类有请求额度的服务上属于白耗配额 —— 尤其手机一天要冷启很多次。
+  /// 需要的用户在设置里手动打开即可。
   static const webdavAutoSync = SettingKey<bool>(
     'kf_webdav_auto_sync',
-    true,
+    false,
     group: SettingGroup.webdav,
   );
 
   /// 上次同步成功时间（毫秒时间戳，0 = 从未同步）。
   static const webdavLastSyncAt = SettingKey<int>(
     'kf_webdav_last_sync_at',
+    0,
+    group: SettingGroup.webdav,
+  );
+
+  /// 上次被服务端限流的时间（毫秒时间戳，0 = 没被限过）。
+  ///
+  /// 冷却期内（30 分钟）同步**一个请求都不发**：限流是按最近一段时间的请求
+  /// 数判的，越点窗口越往后推。清掉这个键就等于「我现在就想再试一次」。
+  static const webdavBlockedAt = SettingKey<int>(
+    'kf_webdav_blocked_at',
     0,
     group: SettingGroup.webdav,
   );
@@ -73,10 +87,10 @@ class AppSettings {
     group: SettingGroup.misc,
   );
 
-  /// 详细信息表显示哪些列：`quarter` / `start` / `finish` / `score` 逗号拼接。
+  /// 详细信息视图显示哪些列：`quarter` / `start` / `finish` / `score` 逗号拼接。
   ///
-  /// 空串表示还没设置过，页面按「放送 / 开始看 / 看完」给默认值（评分列默认关，
-  /// 所以升级后表格和以前一样）。标题列固定显示，不参与开关。
+  /// 空串表示还没设置过，由页面给默认值（放送 / 开始看 / 看完，评分列默认关）。
+  /// 标题列固定显示，不参与开关。
   static const animeDetailColumns = SettingKey<String>(
     'kf_anime_detail_columns',
     '',

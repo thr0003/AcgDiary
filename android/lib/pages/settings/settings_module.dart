@@ -9,9 +9,10 @@ import 'package:acg_diary/pages/settings/settings_page.dart';
 import 'package:acg_diary/pages/settings/storage_settings.dart';
 import 'package:acg_diary/pages/settings/displaymode_settings.dart';
 import 'package:acg_diary/pages/settings/theme_settings_page.dart';
+import 'package:acg_diary/pages/settings/webdav_sync_page.dart';
 import 'package:acg_diary/request/config/api_endpoints.dart';
 
-/// 设置页的子页（外观 / 界面 / 数据与备份 / 存储与日志 / 关于…）。
+/// 设置页的子页（外观 / 界面 / 数据与备份 / WebDAV 同步 / 存储与日志 / 关于…）。
 /// 电脑端与手机横屏：做设置页右侧的面板（双栏，左分类栏与导航栏都常驻），
 /// 由 `settingsModule` 的 children 注册；手机竖屏没有双栏，这些子页就是二级
 /// 页面，改走 `settingsPagesModule` 的根级路由整页打开（不显示底栏）。
@@ -24,6 +25,7 @@ void _registerSettingsPanes(ModularContext sub) {
       child: (context, state) => const InterfaceSettingsPage(),
     )
     ..route('/data', child: (context, state) => const DataBackupPage())
+    ..route('/sync', child: (context, state) => const WebDavSyncPage())
     ..route(
       '/storage',
       child: (context, state) => const StorageSettingsPage(),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
+import 'package:acg_diary/bean/appbar/scroll_shrink_scaffold.dart';
 import 'package:acg_diary/bean/settings/settings_detail_scaffold.dart';
 import 'package:acg_diary/bean/settings/settings_list.dart';
 import 'package:acg_diary/bean/widget/content_section.dart';
@@ -52,9 +52,15 @@ const List<_SettingsGroup> _settingsGroups = [
     categories: [
       _SettingsCategory(
         label: '数据与备份',
-        description: '导入导出与 WebDAV 同步',
-        icon: Icons.cloud_sync_rounded,
+        description: '导入导出与表格文档',
+        icon: Icons.archive_rounded,
         path: '/tab/settings/data',
+      ),
+      _SettingsCategory(
+        label: 'WebDAV 同步',
+        description: '服务器连接与多设备同步',
+        icon: Icons.cloud_sync_rounded,
+        path: '/tab/settings/sync',
       ),
     ],
   ),
@@ -169,9 +175,13 @@ class _SettingsPageState extends State<SettingsPage> {
       final wide = constraints.maxWidth > LayoutBreakpoint.compact['width']!;
       return NavigatorPopHandler<Object?>(
         onPopWithResult: (_) => _goBack(),
-        child: Scaffold(
+        child: ScrollShrinkScaffold(
           // 设置现在是壳内的 tab，侧栏 / 底栏一直在，标题栏不再需要返回箭头。
-          appBar: wide ? SysAppBar(title: const Text('设置')) : null,
+          // 宽屏才是这套双栏布局的顶栏；窄屏的顶栏在 SettingsIndexPage 里。
+          // 这个栏会随内容下拉收缩（2026-12-05 用户要求，五个 tab 统一）。
+          showAppBar: wide,
+          needTopOffset: true,
+          title: const Text('设置'),
           body: SafeArea(
             top: false,
             child: Row(
@@ -225,8 +235,10 @@ class SettingsIndexPage extends StatelessWidget {
     if (SettingsPaneScope.of(context)?.embedded ?? false) {
       return const ThemeSettingsPage();
     }
-    return Scaffold(
-      appBar: SysAppBar(title: const Text('设置')),
+    // 窄屏（非双栏）的设置首页：顶栏同样随列表下滑收缩。
+    return ScrollShrinkScaffold(
+      needTopOffset: true,
+      title: const Text('设置'),
       body: _SettingsMenu(
         wide: false,
         onSelect: (path) => _SettingsCategorySelected(path).dispatch(context),

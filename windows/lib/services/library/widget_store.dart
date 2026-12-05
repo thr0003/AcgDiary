@@ -504,15 +504,19 @@ class WidgetStore extends ChangeNotifier {
         final incoming = ReminderItem.fromJson(Map<String, dynamic>.from(item));
         if (incoming.id.isEmpty) continue;
         final local = _reminders[incoming.id];
+        // 「今天这条弹过没」是设备本地运行状态，远端那份不覆盖本机。
+        final merged = incoming.copyWith(
+          lastFiredKey: local?.lastFiredKey ?? incoming.lastFiredKey,
+        );
         if (local != null &&
-            incoming.updatedAt == local.updatedAt &&
-            local.toJson().toString() == incoming.toJson().toString()) {
+            merged.updatedAt == local.updatedAt &&
+            local.toJson().toString() == merged.toJson().toString()) {
           continue;
         }
-        if (local == null || incoming.updatedAt >= local.updatedAt) {
-          _reminders[incoming.id] = incoming;
+        if (local == null || merged.updatedAt >= local.updatedAt) {
+          _reminders[merged.id] = merged;
           try {
-            await _reminderBox?.put(incoming.id, incoming);
+            await _reminderBox?.put(merged.id, merged);
           } catch (e) {
             KazumiLogger().e('Widgets: 合并提醒失败', error: e);
           }
@@ -523,5 +527,80 @@ class WidgetStore extends ChangeNotifier {
 
     if (changed > 0) notifyListeners();
     return changed;
+  }
+
+  /// 用备份数据**整份替换**三类小组件（先清空再灌），返回写入条数。
+  ///
+  /// 与 [mergeBackupMap] 的差别跟 `LibraryStore.replaceAll` 一样：本地多出来的
+  /// 项目会被删掉。WebDAV 同步「以云端为准」时用它。
+  ///
+  /// 提醒的 `lastFiredKey` 是**本机运行状态**，不跟着云端走：由调用方在替换后
+  /// 按 id 回灌（见 `KanfanSync`），这里只管数据本身。
+  Future<int> replaceBackupMap(Map<String, dynamic> data) async {
+    final tiers = <String, TierListProject>{};
+    final tiersRaw = data['tierLists'];
+    if (tiersRaw is List) {
+      for (final item in tiersRaw) {
+        if (item is! Map) continue;
+        final project = TierListProject.fromBackupJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (project.id.isEmpty) continue;
+        tiers[project.id] = project;
+      }
+    }
+
+    final awards = <String, AwardProject>{};
+    final awardsRaw = data['awardProjects'];
+    if (awardsRaw is List) {
+      for (final item in awardsRaw) {
+        if (item is! Map) continue;
+        final project = AwardProject.fromBackupJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (project.id.isEmpty) continue;
+        awards[project.id] = project;
+      }
+    }
+
+    final reminders = <String, ReminderItem>{};
+    final remindersRaw = data['reminders'];
+    if (remindersRaw is List) {
+      for (final item in remindersRaw) {
+        if (item is! Map) continue;
+        final reminder = ReminderItem.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (reminder.id.isEmpty) continue;
+        reminders[reminder.id] = reminder;
+      }
+    }
+
+    try {
+      await _tierBox?.clear();
+      if (tiers.isNotEmpty) await _tierBox?.putAll(tiers);
+      await _awardBox?.clear();
+      if (awards.isNotEmpty) await _awardBox?.putAll(awards);
+      await _reminderBox?.clear();
+      if (reminders.isNotEmpty) await _reminderBox?.putAll(reminders);
+    } catch (e) {
+      KazumiLogger().e('Widgets: 整份替换写盘失败', error: e);
+    }
+
+    _tiers
+      ..clear()
+      ..addAll(tiers);
+    _awards
+      ..clear()
+      ..addAll(awards);
+    _reminders
+      ..clear()
+      ..addAll(reminders);
+    notifyListeners();
+    KazumiLogger().i(
+      'Widgets: 已整份替换为 ${tiers.length} 个从夯到拉 / '
+      '${awards.length} 个盘点 / ${reminders.length} 条提醒',
+    );
+    return tiers.length + awards.length + reminders.length;
   }
 }

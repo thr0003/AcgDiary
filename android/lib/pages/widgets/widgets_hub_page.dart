@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
+import 'package:acg_diary/bean/appbar/scroll_shrink_scaffold.dart';
 
 /// 小组件聚合页：五张卡片分别进入时间表 / 年鉴 / 定时提醒 / 从夯到拉 / 最佳盘点。
 class WidgetsHubPage extends StatelessWidget {
@@ -10,15 +10,13 @@ class WidgetsHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: SysAppBar(
-        needTopOffset: false,
-        toolbarHeight: 72,
-        title: Text(
-          '小组件',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+    // 顶栏高度交给 ScrollShrinkScaffold：展开 72，列表下滑时收到 56
+    // （2026-12-05 用户要求，五个主 tab 页统一）。
+    return ScrollShrinkScaffold(
+      title: Text(
+        '小组件',
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w700,
         ),
       ),
       body: SafeArea(

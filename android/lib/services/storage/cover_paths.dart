@@ -1,8 +1,7 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import 'package:acg_diary/services/storage/app_paths.dart';
+import 'package:acg_diary/utils/file_names.dart';
 
 /// 私有图片目录（`widget_covers` / `diary_images`）的「文件名 → 绝对路径」索引。
 ///
@@ -41,7 +40,7 @@ class CoverPaths {
       try {
         await for (final entity in dir.list(followLinks: false)) {
           if (entity is File) {
-            _index[p.basename(entity.path)] = entity.path;
+            _index[baseNameOf(entity.path)] = entity.path;
           }
         }
       } catch (_) {
@@ -62,7 +61,7 @@ class CoverPaths {
   static String? resolve(String stored) {
     final trimmed = stored.trim();
     if (trimmed.isEmpty) return null;
-    return _index[p.basename(trimmed)];
+    return _index[baseNameOf(trimmed)];
   }
 
   /// 新写入一份副本后立刻登记，不用等下一次全量扫描。
@@ -80,5 +79,5 @@ class CoverPaths {
   /// 番剧封面副本：`cover_<key>.<ext>`。清除缓存时只删这一类，
   /// 盘点封面（`tier_` / `award_`）和自己选的图（`local_`）不动。
   static bool isCoverCopy(String path) =>
-      p.basename(path).toLowerCase().startsWith('cover_');
+      baseNameOf(path).toLowerCase().startsWith('cover_');
 }

@@ -22,21 +22,26 @@ class TierEditPage extends StatefulWidget {
 }
 
 class _TierEditPageState extends State<TierEditPage> {
-  static const double _coverWidth = 66;
+  static const double _coverWidth = 82;
 
   /// 封面与行等高，行内不再留上下缝；图片按封面比例居中裁切（BoxFit.cover）。
-  static const double _coverHeight = 96;
+  ///
+  /// 2026-12-05 用户要求：横屏 / 电脑版一行再高一点（96 → 120），
+  /// 封面按原来的 66:96 比例一起放大到 82 × 120，竖屏的紧凑尺寸不动。
+  static const double _coverHeight = 120;
 
-  static const double _rowHeight = 96;
+  static const double _rowHeight = 120;
 
   /// 行首色块宽度。
-  static const double _headerWidth = 96;
+  static const double _headerWidth = 116;
 
   /// 窄屏（手机竖屏）一行矮一点，同样高度里能多露一部封面。
-  static const double _rowHeightCompact = 78;
-  static const double _coverHeightCompact = 78;
-  static const double _coverWidthCompact = 54;
-  static const double _headerWidthCompact = 78;
+  ///
+  /// 2026-12-05 用户要求：竖屏也抬高到 82（原来 78），封面宽按 54:78 等比跟到 57。
+  static const double _rowHeightCompact = 82;
+  static const double _coverHeightCompact = 82;
+  static const double _coverWidthCompact = 57;
+  static const double _headerWidthCompact = 82;
 
   /// 卡片之间的实缝。以前这里塞的是 14px 宽的落点槽，缝宽了就难看，
   /// 现在落点按指针横坐标实时算（见 [_TierItemsArea]），缝只负责好看。
@@ -383,7 +388,6 @@ class _TierEditPageState extends State<TierEditPage> {
                     pool: project.pool,
                     coverWidth: coverWidth,
                     coverHeight: coverHeight,
-                    headerWidth: headerWidth,
                     onAccept: (itemId, index) => _moveItem(itemId, '', index),
                     onAdd: _showAddSheet,
                     onItemTap: (item) => _showItemActions(item, ''),
@@ -657,7 +661,6 @@ class _PoolSection extends StatelessWidget {
     required this.pool,
     required this.coverWidth,
     required this.coverHeight,
-    required this.headerWidth,
     required this.onAccept,
     required this.onAdd,
     required this.onItemTap,
@@ -666,71 +669,52 @@ class _PoolSection extends StatelessWidget {
   final List<TierItem> pool;
   final double coverWidth;
   final double coverHeight;
-  final double headerWidth;
   final void Function(String itemId, int index) onAccept;
   final VoidCallback onAdd;
   final void Function(TierItem item) onItemTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return DragTarget<String>(
       onWillAcceptWithDetails: (_) => true,
       onAcceptWithDetails: (details) => onAccept(details.data, pool.length),
       builder: (context, candidates, rejected) {
         final active = candidates.isNotEmpty;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: headerWidth,
-              child: Padding(
-                padding: EdgeInsets.only(top: coverHeight * 0.3, left: 8),
-                child: Text(
-                  '备选',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+        // 2026-12-05 用户要求去掉「备选」表头：不再给行首留档位色块那么宽的
+        // 空位，整行直接铺满（能多摆一部封面）。
+        return Container(
+          color: active ? colors.primary.withValues(alpha: 0.05) : null,
+          padding: const EdgeInsets.only(left: 3),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final item in pool)
+                _ItemDraggable(
+                  item: item,
+                  width: coverWidth,
+                  height: coverHeight,
+                  onTap: () => onItemTap(item),
+                ),
+              InkWell(
+                onTap: onAdd,
+                // 备选区也保持直角，和上面的档位行一致。
+                child: Container(
+                  width: coverWidth,
+                  height: coverHeight,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: Icon(
+                    Icons.add,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: Container(
-                color: active ? colors.primary.withValues(alpha: 0.05) : null,
-                padding: const EdgeInsets.only(left: 3),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final item in pool)
-                      _ItemDraggable(
-                        item: item,
-                        width: coverWidth,
-                        height: coverHeight,
-                        onTap: () => onItemTap(item),
-                      ),
-                    InkWell(
-                      onTap: onAdd,
-                      // 备选区也保持直角，和上面的档位行一致。
-                      child: Container(
-                        width: coverWidth,
-                        height: coverHeight,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
-                        child: Icon(
-                          Icons.add,
-                          size: 20,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );

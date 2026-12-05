@@ -5,7 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
+import 'package:acg_diary/bean/appbar/scroll_shrink_scaffold.dart';
 import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/tonal_card.dart';
@@ -16,9 +16,13 @@ import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
 import 'package:acg_diary/pages/diary/diary_images.dart';
+import 'package:acg_diary/pages/settings/sync_conflict_dialog.dart';
+import 'package:acg_diary/pages/settings/sync_result_dialog.dart';
 import 'package:acg_diary/services/library/library_store.dart';
+import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
+import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
@@ -27,11 +31,10 @@ import 'package:acg_diary/utils/theme.dart';
 /// 但**不写盘** —— 应用重启后回到默认展开（用户 2026-11-26 明确要求）。
 bool _calendarExpandedMemory = true;
 
-/// 手动展开过之后是否「钉住展开」：不再随滚动被顶掉下边缘。
+/// 手动展开过之后是否「钉住展开」：跨 tab 重建保留一下，下次进来还是摊开的。
 ///
-/// 用户 2026-12-03 明确：滑到下方看到日历只剩标题行时点一次展开，日历就一直
-/// 保持展开（滚回顶端也一样）；只有再点收起箭头才回到「跟手收缩」。同样只在
-/// 本次运行内记忆，重启回默认的跟手收缩。
+/// 注意这里只是「记住上次点过展开」，**不再代表永久锁死**：滑回顶端就自动解锁，
+/// 跟手动画照旧（2026-12-05 用户要求，见 [_DiaryPageState._maybeReleaseCalendarPin]）。
 bool _calendarPinnedOpenMemory = false;
 
 /// 日记列表的滚动位置记在 [PageMemory] 里（键 `diary.offset`），只活在本次
@@ -48,6 +51,11 @@ bool _calendarPinnedOpenMemory = false;
 // （系统字体放大（textScaler ≠ 1）时标题行会变高，这两个数会偏小；本项目按 1.0 排。）
 const double _calendarExpandedExtent = 292;
 const double _calendarCollapsedExtent = 68;
+
+/// 滚动把日历从全开收到底需要滚多远（292 - 68）。滚过这么多位移之后，
+/// 「日历收起」就是滚动的自然结果，手动钉住的那个收起态可以安全解锁。
+const double _calendarCollapseSpan =
+    _calendarExpandedExtent - _calendarCollapsedExtent;
 
 /// 年月标题行的高度：渐隐带只能从这条线以下开始。
 /// 展开态内容自然高 = 标题行 36 + 2 + 星期行 16 + 2 + 网格 168 + 箭头槽 26
@@ -110,6 +118,9 @@ class _DiaryPageState extends State<DiaryPage>
   String _keyword = '';
   bool _searching = false;
 
+  /// 同步进行中：按钮换成转圈并禁用，防重复点（和「数据库」页一致）。
+  bool _syncing = false;
+
   /// 跳转/点日期引起的程序性滚动：期间不让滚动联动去改日历月份。
   bool _programmaticScroll = false;
   bool _newestFirst = GStorage.getSetting(AppSettings.diarySortNewest);
@@ -122,9 +133,19 @@ class _DiaryPageState extends State<DiaryPage>
   /// 那属于滚动状态，不改这个值。
   bool _calendarExpanded = _calendarExpandedMemory;
 
-  /// 手动展开之后把日历钉死成展开态（滚动不会再把它收掉）。
-  /// 再点收起箭头（或重启应用）才解除。
-  bool _calendarPinnedOpen = _calendarPinnedOpenMemory;
+  /// 手动点箭头之后「临时钉住」的状态：
+  /// `null` = 没手动干预，完全跟手（滚动决定展开多少）；
+  /// `true` = 钉住展开，滚下去也不收 —— 滑回顶端自动解锁；
+  /// `false` = 钉住收起，滚回顶端也保持收起 —— 滚过 [_calendarCollapseSpan] 自动解锁。
+  ///
+  /// 2026-12-05 用户要求：手动展开 / 折叠只影响当下这一段，一旦滑到顶（或滑到
+  /// 「滚动本来就会把日历收到底」的位置）就交还给滚动。之前收起时把 maxExtent
+  /// 一路压到 68 且再也不还原，导致之后不管怎么滑都不会再有动画。
+  bool? _calendarPinned = _calendarPinnedOpenMemory ? true : null;
+
+  /// 高度动画正在播。播的时候 minExtent 跟 maxExtent 相等，滚动位移啃不动它，
+  /// 日历才有得「长出来 / 缩回去」；播完才按 [_calendarPinned] 接管。
+  bool _calendarAnimating = false;
 
   /// 置顶日历此刻实际占的高度（由 `_CalendarHeaderDelegate` 在排版时写入）。
   /// 月份联动要拿「日历下边缘」当参照线，所以得知道它是 292 还是已经收到 68。
@@ -174,6 +195,7 @@ class _DiaryPageState extends State<DiaryPage>
     );
     _scroll.addListener(_syncMonthFromScroll);
     _scroll.addListener(_rememberScrollPosition);
+    _scroll.addListener(_maybeReleaseCalendarPin);
     LibraryStore.instance.addListener(_onLibraryChanged);
     _refreshMemories();
     // 回到这一页时把上一次的滚动位置接上（切 tab 会重建整页，控件自己的
@@ -281,6 +303,36 @@ class _DiaryPageState extends State<DiaryPage>
     PageMemory.writeOffset(_scrollMemoryKey, _scroll.offset);
   }
 
+  /// 手动钉住的展开 / 收起只是「临时的」：一旦滚到日历本来就会是那个高度的位置，
+  /// 就解锁、把控制权还给滚动（2026-12-05 用户要求的三条路径）。
+  ///
+  /// - 钉住展开：**滑回顶端**解锁。此刻可见高度本来就是 292，解锁不跳；之后往下滑
+  ///   就重新跟着滚动收起。
+  /// - 钉住收起：**滚过 [_calendarCollapseSpan]** 解锁。此刻滚动本来也把它收在 68，
+  ///   解锁不跳；之后往上滑就重新跟着滚动展开。在顶端点的折叠，下滚到那一段再
+  ///   往上滑，动画同样会回来。
+  ///
+  /// 解锁点都挑在「解锁前后可见高度一样」的位置，所以不会出现跳动。
+  void _maybeReleaseCalendarPin() {
+    final pinned = _calendarPinned;
+    if (pinned == null || _programmaticScroll || _calendarAnimating) return;
+    if (!_scroll.hasClients) return;
+    final offset = _scroll.offset;
+    final release = pinned
+        ? offset <= 0.5
+        : offset >= _calendarCollapseSpan - 0.5;
+    if (!release) return;
+    // 滚动通知有时发生在排版阶段（位移被夹回范围时会再发一次），
+    // 直接 setState 会撞「build/layout 期间 setState」，推到这一帧结束再改。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _calendarPinned != pinned || _programmaticScroll) return;
+      setState(() {
+        _calendarPinned = null;
+        if (pinned) _calendarPinnedOpenMemory = false;
+      });
+    });
+  }
+
   void _syncMonthFromScroll() {
     if (_programmaticScroll || _sections.isEmpty || !_scroll.hasClients) {
       return;
@@ -358,7 +410,7 @@ class _DiaryPageState extends State<DiaryPage>
         final viewportHeight = _viewportKey.currentContext?.size?.height ?? 0;
         // 钉住展开时日历一直占满 292，标题得让到它下边缘，否则会藏在整月
         // 日历底下（跟手收缩时才按 68 算）。
-        final pinnedHeight = _calendarPinnedOpen
+        final pinnedHeight = _calendarPinned == true
             ? _calendarExpandedExtent
             : _calendarCollapsedExtent;
         final alignment = _portrait && viewportHeight > 0
@@ -410,6 +462,31 @@ class _DiaryPageState extends State<DiaryPage>
   }
 
   // ------------------------------------------------------------------ 操作
+
+  /// 右上角「同步」：和「数据库」页同一个入口、同一套结果弹窗。
+  ///
+  /// 日记页以前只能绕去设置里同步，用户 2026-12-05 要求在这里也放一个。
+  /// 同步会整体替换本地数据，`LibraryStore` 的通知会自己把列表刷一遍。
+  Future<void> _sync() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final report = await KanfanSync.instance.syncNow(
+        onConflict: SyncConflictDialog.ask,
+      );
+      if (!mounted) return;
+      await SyncResultDialog.show(context, report);
+      // 整份替换后旧对象已作废：等结果框关掉再回首页，免得把框一起 pop 掉。
+      if (report.replaced) KanfanSync.instance.returnHome();
+    } catch (error) {
+      KazumiLogger().w('DiaryPage: sync failed', error: error);
+      if (mounted) {
+        await SyncResultDialog.showError(context, error, title: '同步没有成功');
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
 
   Future<void> _openEditor({DiaryEntry? diary, String? date}) async {
     await context.pushNamed(
@@ -635,41 +712,52 @@ class _DiaryPageState extends State<DiaryPage>
       ),
     );
 
-    return Scaffold(
-      appBar: SysAppBar(
-        // 标题跟数据库 / 计划表等页统一：72 高的工具栏 + headlineSmall 加粗。
-        needTopOffset: false,
-        toolbarHeight: 72,
-        title: _searching
-            ? TextField(
-                autofocus: true,
-                // 工具栏抬到 72 了，输入框的字也跟着抬一档，不然显得很小。
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-                decoration: const InputDecoration(
-                  hintText: '搜索日记',
-                  border: InputBorder.none,
-                ),
-                onChanged: (value) => setState(() => _keyword = value),
-              )
-            : Text(
-                '日记',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+    // 顶栏高度交给 ScrollShrinkScaffold：展开 72，列表下滑时收到 56
+    // （2026-12-05 用户要求，五个主 tab 页统一）。
+    return ScrollShrinkScaffold(
+      title: _searching
+          ? TextField(
+              autofocus: true,
+              // 工具栏抬到 72 了，输入框的字也跟着抬一档，不然显得很小。
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
               ),
-        actions: [
-          IconButton(
-            tooltip: _searching ? '关闭搜索' : '搜索日记',
-            icon: Icon(_searching ? Icons.close : Icons.search),
-            onPressed: () => setState(() {
-              _searching = !_searching;
-              if (!_searching) _keyword = '';
-            }),
-          ),
-        ],
-      ),
+              decoration: const InputDecoration(
+                hintText: '搜索日记',
+                border: InputBorder.none,
+              ),
+              onChanged: (value) => setState(() => _keyword = value),
+            )
+          : Text(
+              '日记',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+      actions: [
+        IconButton(
+          tooltip: _searching ? '关闭搜索' : '搜索日记',
+          icon: Icon(_searching ? Icons.close : Icons.search),
+          onPressed: () => setState(() {
+            _searching = !_searching;
+            if (!_searching) _keyword = '';
+          }),
+        ),
+        // 同步按钮和「数据库」页同位置（最右）。原来跟数据库页一样带「同步」两个字，
+        // 但搜索激活后标题位是输入框，360 宽下被两个 action 挤得太窄，
+        // 2026-12-05 用户要求收成纯图标。
+        IconButton(
+          tooltip: '同步',
+          onPressed: _syncing ? null : _sync,
+          icon: _syncing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.sync_rounded),
+        ),
+      ],
       floatingActionButton: FloatingActionButton(
         tooltip: '新建日记',
         shape: const CircleBorder(),
@@ -708,18 +796,27 @@ class _DiaryPageState extends State<DiaryPage>
                         builder: (context, month, _) => AnimatedBuilder(
                           animation: _calendarAnim,
                           builder: (context, _) {
-                            final maxExtent = _calendarExtentAt(
-                              _calendarAnim.value,
-                            );
+                            // 动画播放期间 maxExtent 由控制器给；不播的时候回到
+                            // 「基准高度」：钉住收起 = 68，其余情况 = 292。
+                            // 以前这里一律取 `_calendarExtentAt(动画值)`，于是手动
+                            // 收起后 maxExtent 就永久停在 68，之后不管怎么滚都不会
+                            // 再展开（2026-12-05 用户报的「点过一次就不再有动画」）。
+                            final baseMax = _calendarPinned == false
+                                ? _calendarCollapsedExtent
+                                : _calendarExpandedExtent;
+                            final maxExtent = _calendarAnimating
+                                ? _calendarExtentAt(_calendarAnim.value)
+                                : baseMax;
                             return SliverPersistentHeader(
                               pinned: true,
                               delegate: _CalendarHeaderDelegate(
                                 maxExtent: maxExtent,
-                                // 钉住展开时 minExtent 也等于展开高：滚动位移再也
-                                // 啃不动它，滑到底也一直摊着整月。
-                                minExtent: _calendarPinnedOpen
-                                    ? maxExtent
-                                    : _calendarCollapsedExtent,
+                                // 动画中 / 钉住展开时 minExtent 等于 maxExtent：
+                                // 滚动位移啃不动它，日历才有得长出来、或者一直摊着。
+                                minExtent:
+                                    (_calendarAnimating || _calendarPinned == true)
+                                        ? maxExtent
+                                        : _calendarCollapsedExtent,
                                 calendar: _calendar(
                                   month,
                                   expanded: true,
@@ -868,7 +965,12 @@ class _DiaryPageState extends State<DiaryPage>
     // 报的「第一次点展开，下面的列表不跟着动」就是这一下。
     // 对齐之后动画从「当前可见高度」走到 292，列表被日历的增量原样推开。
     if (expand && _scroll.hasClients) {
-      final maxNow = _calendarExtentAt(_calendarAnim.value);
+      // 基准高度：钉住收起时是 68，其余（跟手 / 钉住展开）是 292。
+      final maxNow = _calendarAnimating
+          ? _calendarExtentAt(_calendarAnim.value)
+          : (_calendarPinned == false
+              ? _calendarCollapsedExtent
+              : _calendarExpandedExtent);
       final visible = _headerVisibleExtent.clamp(
         _calendarCollapsedExtent,
         maxNow,
@@ -892,9 +994,8 @@ class _DiaryPageState extends State<DiaryPage>
       _calendarExpanded = expand;
       _calendarExpandedMemory = expand;
       // 动画期间一律钉住（minExtent = maxExtent）：可见高度就等于 maxExtent，
-      // 滚动位移啃不动它，日历才有得「长出来」。落地才解锁（见下面回调）：
-      // 一上来就解锁会让 pinned 撑着的 292 瞬间塌成 68，正是「跳一下」。
-      _calendarPinnedOpen = true;
+      // 滚动位移啃不动它，日历才有得「长出来」。落地才按 [_calendarPinned] 接管。
+      _calendarAnimating = true;
     });
 
     _programmaticScroll = true;
@@ -907,9 +1008,16 @@ class _DiaryPageState extends State<DiaryPage>
           if (!mounted || id != _calendarAnimId) return;
           _programmaticScroll = false;
           setState(() {
-            // 动画落地才解锁：此后收起态由滚动的 minExtent 顶着。
-            _calendarPinnedOpen = expand;
-            _calendarPinnedOpenMemory = expand;
+            _calendarAnimating = false;
+            // 钉住只钉「当下这一段」：
+            // - 展开 → 钉住展开，滑回顶端时 [_maybeReleaseCalendarPin] 自动解锁；
+            // - 收起 → 如果此刻已经在「滚动本来就会把日历收到底」的位置（位移
+            //   够大），干脆不钉，往上滑立刻就能重新展开（用户要求 ②）；否则钉
+            //   住收起，滚过那一段之后再解锁。
+            final deepEnough = _scroll.hasClients &&
+                _scroll.offset >= _calendarCollapseSpan - 0.5;
+            _calendarPinned = expand ? true : (deepEnough ? null : false);
+            _calendarPinnedOpenMemory = _calendarPinned == true;
           });
         });
   }

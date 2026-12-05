@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
+import 'package:acg_diary/bean/appbar/scroll_shrink_scaffold.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/entry/anime_plan.dart';
@@ -152,40 +152,38 @@ class _PlanPageState extends State<PlanPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _sorting) _cancelSort();
       },
-      child: Scaffold(
-        appBar: SysAppBar(
-          needTopOffset: false,
-          toolbarHeight: 72,
-          title: Text(
-            '计划表',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+      // 顶栏高度交给 ScrollShrinkScaffold：展开 72，列表下滑时收到 56
+      // （2026-12-05 用户要求，五个主 tab 页统一）。
+      child: ScrollShrinkScaffold(
+        title: Text(
+          '计划表',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
-          actions: _sorting
-              ? [
-                  FilledButton(
-                    onPressed: _finishSort,
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
-                      ),
-                    ),
-                    child: const Text('完成'),
-                  ),
-                  TextButton(
-                    onPressed: _cancelSort,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.only(left: 10, right: 4),
-                    ),
-                    child: const Text('取消'),
-                  ),
-                ]
-              : null,
         ),
+        actions: _sorting
+            ? [
+                FilledButton(
+                  onPressed: _finishSort,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                  ),
+                  child: const Text('完成'),
+                ),
+                TextButton(
+                  onPressed: _cancelSort,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.only(left: 10, right: 4),
+                  ),
+                  child: const Text('取消'),
+                ),
+              ]
+            : null,
         floatingActionButton: _sorting
             ? null
             : FloatingActionButton(

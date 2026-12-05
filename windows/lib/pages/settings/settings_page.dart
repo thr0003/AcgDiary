@@ -52,9 +52,15 @@ const List<_SettingsGroup> _settingsGroups = [
     categories: [
       _SettingsCategory(
         label: '数据与备份',
-        description: '导入导出与 WebDAV 同步',
-        icon: Icons.cloud_sync_rounded,
+        description: '导入导出与表格文档',
+        icon: Icons.archive_rounded,
         path: '/tab/settings/data',
+      ),
+      _SettingsCategory(
+        label: 'WebDAV 同步',
+        description: '服务器连接与多设备同步',
+        icon: Icons.cloud_sync_rounded,
+        path: '/tab/settings/sync',
       ),
     ],
   ),

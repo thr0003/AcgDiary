@@ -1012,15 +1012,19 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       ),
       body: Stack(
         children: [
-          // 上半部分封面模糊背景，同 Bangumi 详情页那一套。
-          // 顶边不动，只把带子往下多铺 60，接住右列第一张卡片。
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 320,
+          // 整页沉浸背景（2026-12-05 用户要求照搬 Kazumi 手机版那套）：
+          // 模糊封面铺满整个页面，内容浮在上面。原来只铺顶上 320 高的一条带子，
+          // 往下翻一屏就是干底；现在整页都是同一张图。
+          // 顶部压一层页面底色，从顶栏底下自然化进来，不出现硬边。
+          Positioned.fill(
             child: IgnorePointer(
-              child: HeaderBlurBackground(imageUrl: entry.coverUrl),
+              child: HeaderBlurBackground(
+                imageUrl: entry.coverUrl,
+                opacity: 0.32,
+                fadeStart: 0.6,
+                bottomFeatherHeight: 72,
+                topScrimHeight: kToolbarHeight + 96,
+              ),
             ),
           ),
           LayoutBuilder(

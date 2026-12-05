@@ -15,11 +15,11 @@ import 'package:acg_diary/services/library/widget_store.dart';
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
-import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/utils/device.dart';
-import 'package:acg_diary/utils/kf_date.dart' as kf;
 
-/// 「数据与备份」：本地 JSON 导入导出 + WebDAV 全量同步。
+/// 「数据与备份」：本地 zip / json 导入导出，以及 xlsx / docx 导出。
+///
+/// WebDAV 同步已独立成「WebDAV 同步」页（2026-12-05）。
 class DataBackupPage extends StatefulWidget {
   const DataBackupPage({super.key});
 
@@ -28,32 +28,7 @@ class DataBackupPage extends StatefulWidget {
 }
 
 class _DataBackupPageState extends State<DataBackupPage> {
-  final _urlController = TextEditingController();
-  final _userController = TextEditingController();
-  final _passwordController = TextEditingController();
-
   bool _busy = false;
-  bool _autoSync = false;
-  bool _obscurePassword = true;
-  int _lastSyncAt = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _urlController.text = GStorage.getSetting(AppSettings.webdavUrl);
-    _userController.text = GStorage.getSetting(AppSettings.webdavUsername);
-    _passwordController.text = GStorage.getSetting(AppSettings.webdavPassword);
-    _autoSync = GStorage.getSetting(AppSettings.webdavAutoSync);
-    _lastSyncAt = GStorage.getSetting(AppSettings.webdavLastSyncAt);
-  }
-
-  @override
-  void dispose() {
-    _urlController.dispose();
-    _userController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
 
   String _shortError(Object error) {
     final text = error.toString();
@@ -62,15 +37,6 @@ class _DataBackupPageState extends State<DataBackupPage> {
 
   void _message(String message) {
     KazumiDialog.showToast(context: context, message: message);
-  }
-
-  Future<void> _saveConnection() async {
-    await GStorage.putSetting(
-        AppSettings.webdavUrl, _urlController.text.trim());
-    await GStorage.putSetting(
-        AppSettings.webdavUsername, _userController.text.trim());
-    await GStorage.putSetting(
-        AppSettings.webdavPassword, _passwordController.text);
   }
 
   Future<void> _run(String label, Future<void> Function() action) async {
@@ -88,13 +54,20 @@ class _DataBackupPageState extends State<DataBackupPage> {
 
   /// 导出「数据 + 图片」zip。
   ///
-  /// [includeCache] 为 true 时额外带上 `cover_*` 网络封面缓存（换机不用重下
-  /// 封面，包更大）；默认为 false，只带日记配图 / 小组件自选图这类用户自己的图。
+  /// [includeCache] 为 true 时额外带上 `cover_*` 封面文件（换机不用重下封面，
+  /// 包更大）；默认为 false，只带日记配图 / 小组件自选图这类用户自己的图。
+  /// 那些封面文件只有打开「数据库图片本地保存」后才会存在，所以开关没开时
+  /// 这项导出没有意义，调用前会拦一次。
   ///
   /// 图片先写到临时文件（`ZipFileEncoder` 边写边落盘，不会把几百 MB 塞进
   /// 内存），桌面端再把文件复制到用户选的位置；安卓的保存接口必须给字节，
   /// 所以那里才读进内存。
   Future<void> _exportArchive({required bool includeCache}) async {
+    if (includeCache &&
+        !GStorage.getSetting(AppSettings.libraryImageLocalSave)) {
+      _message('请先打开「数据库图片本地保存」再导出封面文件');
+      return;
+    }
     final store = LibraryStore.instance;
     final animeCount = store.allAnime.length;
     final diaryCount = store.allDiaries.length;
@@ -107,7 +80,7 @@ class _DataBackupPageState extends State<DataBackupPage> {
     }
     final date = DateTime.now().toIso8601String().substring(0, 10);
     final fileName = 'acgdiary-$date.zip';
-    final label = includeCache ? '导出数据（连封面缓存）' : '导出数据';
+    final label = includeCache ? '导出数据（连封面文件）' : '导出数据';
     await _run(label, () async {
       final tempDir = await getTemporaryDirectory();
       final temp = File(
@@ -265,32 +238,6 @@ class _DataBackupPageState extends State<DataBackupPage> {
     });
   }
 
-  Future<void> _testConnection() async {
-    await _run('测试连接', () async {
-      await _saveConnection();
-      await KanfanSync.instance.testConnection();
-      if (!mounted) return;
-      _message('WebDAV 连接正常');
-    });
-  }
-
-  Future<void> _syncNow() async {
-    await _run('同步', () async {
-      await _saveConnection();
-      final report = await KanfanSync.instance.syncNow();
-      if (!mounted) return;
-      if (!report.isSuccess) {
-        _message(report.message.isEmpty ? '同步失败' : report.message);
-        return;
-      }
-      await GStorage.putSetting(
-          AppSettings.webdavLastSyncAt, DateTime.now().millisecondsSinceEpoch);
-      if (!mounted) return;
-      setState(() => _lastSyncAt = DateTime.now().millisecondsSinceEpoch);
-      _message(report.message.isEmpty ? '同步完成' : report.message);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = LibraryStore.instance;
@@ -300,6 +247,7 @@ class _DataBackupPageState extends State<DataBackupPage> {
     final widgetCount = WidgetStore.instance.allTierLists.length +
         WidgetStore.instance.allAwardProjects.length +
         WidgetStore.instance.allReminders.length;
+    final localSave = GStorage.getSetting(AppSettings.libraryImageLocalSave);
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
@@ -317,167 +265,50 @@ class _DataBackupPageState extends State<DataBackupPage> {
           ),
           SettingsSection(
             title: const Text('本地备份'),
-            bottomInfo: const Text(
-              '「导出数据」是 zip：数据 + 你自己加的图（日记配图、小组件自选图）；'
-              '「连封面缓存」再多带已下载的番剧封面，换机不用重新抓。导入只有一个入口，zip 与旧 json 都认。',
-            ),
             tiles: [
               SettingsTile(
                 leading: Icons.archive_rounded,
                 title: const Text('导出数据'),
-                description: const Text(
-                  '档案 / 日记 / 计划表 / 小组件 + 日记配图与小组件自选图，zip 格式；不含网络封面缓存',
-                ),
-                onPressed:
-                    _busy ? null : (context) => _exportArchive(includeCache: false),
+                onPressed: _busy
+                    ? null
+                    : (context) => _exportArchive(includeCache: false),
               ),
+              // 封面文件是「数据库图片本地保存」攒下来的副本，开关没开就没有
+              // 东西可带，直接禁用。
               SettingsTile(
                 leading: Icons.folder_zip_rounded,
-                title: const Text('导出数据（连封面缓存）'),
-                description: const Text(
-                  '上面那份 + 已下载的番剧封面，zip 格式；图片多的库文件会比较大，换机不用重新下载封面',
-                ),
-                onPressed:
-                    _busy ? null : (context) => _exportArchive(includeCache: true),
+                title: const Text('导出数据（连封面文件）'),
+                enabled: localSave && !_busy,
+                onPressed: (context) => _exportArchive(includeCache: true),
               ),
               SettingsTile(
                 leading: Icons.unarchive_rounded,
                 title: const Text('导入数据'),
-                description: const Text(
-                  '读取 zip / json 备份，数据与图片一起还原；缺图的条目之后按地址补回来',
-                ),
                 onPressed: _busy ? null : (context) => _import(),
               ),
             ],
           ),
           SettingsSection(
             title: const Text('导出表格与文档'),
-            bottomInfo: const Text(
-              'xlsx 用 Excel / WPS 打开，docx 用 Word / WPS 打开；导出只读本地数据，不会改动任何记录。',
-            ),
             tiles: [
               SettingsTile(
                 leading: Icons.table_chart_rounded,
                 title: const Text('导出数据库 (xlsx)'),
-                description: const Text('「档案」+「简评」两张工作表，按现有档案逐部一行'),
                 onPressed: _busy ? null : (context) => _exportAnimeXlsx(),
               ),
               SettingsTile(
                 leading: Icons.table_rows_rounded,
                 title: const Text('导出计划表 (xlsx)'),
-                description: const Text('每个计划一张工作表，空计划跳过'),
                 onPressed: _busy ? null : (context) => _exportPlansXlsx(),
               ),
               SettingsTile(
                 leading: Icons.description_rounded,
                 title: const Text('导出日记 (docx)'),
-                description: const Text('全部日记按日期倒序，标题 / 日期 / 关联番剧 / 正文 / 配图'),
                 onPressed: _busy ? null : (context) => _exportDiariesDocx(),
               ),
             ],
           ),
-          SettingsSection(
-            title: const Text('WebDAV 同步'),
-            bottomInfo: Text(
-              _lastSyncAt == 0
-                  ? '填好服务器地址与账号后，可手动同步；开启自动同步后每次启动会拉取一次。'
-                  : '上次同步：${kf.formatDateTimeMinute(DateTime.fromMillisecondsSinceEpoch(_lastSyncAt))}',
-            ),
-            tiles: [
-              _FieldTile(
-                label: '服务器地址',
-                hint: 'https://dav.example.com/remote.php/dav/files/user',
-                controller: _urlController,
-                keyboardType: TextInputType.url,
-              ),
-              _FieldTile(
-                label: '用户名',
-                hint: '登录账号',
-                controller: _userController,
-              ),
-              _FieldTile(
-                label: '密码',
-                hint: '登录密码或应用专用密码',
-                controller: _passwordController,
-                obscure: _obscurePassword,
-                trailing: IconButton(
-                  icon: Icon(_obscurePassword
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_off_rounded),
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                ),
-              ),
-              SettingsTile.switchTile(
-                leading: Icons.sync_rounded,
-                title: const Text('启动时自动同步'),
-                description: const Text('每次打开应用时先拉取远端数据再合并'),
-                initialValue: _autoSync,
-                onToggle: (value) async {
-                  final enabled = value ?? false;
-                  setState(() => _autoSync = enabled);
-                  await GStorage.putSetting(
-                      AppSettings.webdavAutoSync, enabled);
-                },
-              ),
-              SettingsTile(
-                leading: Icons.wifi_tethering_rounded,
-                title: const Text('测试连接'),
-                onPressed: _busy ? null : (context) => _testConnection(),
-              ),
-              SettingsTile(
-                leading: Icons.cloud_sync_rounded,
-                title: const Text('立即同步'),
-                description: const Text('拉取远端 → 合并 → 上传'),
-                trailing: _busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-                onPressed: _busy ? null : (context) => _syncNow(),
-              ),
-            ],
-          ),
         ],
-      ),
-    );
-  }
-}
-
-class _FieldTile extends StatelessWidget {
-  const _FieldTile({
-    required this.label,
-    required this.hint,
-    required this.controller,
-    this.keyboardType,
-    this.obscure = false,
-    this.trailing,
-  });
-
-  final String label;
-  final String hint;
-  final TextEditingController controller;
-  final TextInputType? keyboardType;
-  final bool obscure;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        obscureText: obscure,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          suffixIcon: trailing,
-          border: const OutlineInputBorder(),
-          isDense: true,
-        ),
       ),
     );
   }
