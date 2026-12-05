@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
-import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/modules/entry/anime_entry.dart';
@@ -9,11 +8,12 @@ import 'package:acg_diary/modules/entry/anime_sort.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
+import 'package:acg_diary/pages/settings/sync_conflict_dialog.dart';
+import 'package:acg_diary/pages/settings/sync_result_dialog.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
-import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
@@ -227,15 +227,13 @@ class _AnimePageState extends State<AnimePage> {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
-      final report = await KanfanSync.instance.syncNow();
-      if (!mounted) return;
-      KazumiDialog.showToast(
-        message: switch (report.outcome) {
-          SyncOutcome.notConfigured => '还没有配置 WebDAV',
-          SyncOutcome.failed => '同步失败：${report.message}',
-          _ => '同步完成，合并 ${report.remoteChanged} 条',
-        },
+      final report = await KanfanSync.instance.syncNow(
+        onConflict: SyncConflictDialog.ask,
       );
+      if (!mounted) return;
+      await SyncResultDialog.show(context, report);
+      // 整份替换后旧对象已作废：等结果框关掉再回首页，免得把框一起 pop 掉。
+      if (report.replaced) KanfanSync.instance.returnHome();
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -257,19 +255,18 @@ class _AnimePageState extends State<AnimePage> {
           ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: TextButton.icon(
-              onPressed: _syncing ? null : _sync,
-              icon: _syncing
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('同步'),
-            ),
+          // 和日记页统一成纯图标（2026-12-05 用户要求）：
+          // 两个页面的同步入口都是 24 号 sync 图标，跑的时候换成 16 的转圈。
+          IconButton(
+            tooltip: '同步',
+            onPressed: _syncing ? null : _sync,
+            icon: _syncing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
           ),
         ],
       ),
@@ -1049,15 +1046,15 @@ class _AnimeList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPhonePortrait =
-        !isDesktop() &&
-        MediaQuery.orientationOf(context) == Orientation.portrait;
     return LayoutBuilder(
       builder: (context, constraints) {
         final avail = constraints.maxWidth - _pagePadding * 2;
-        final columns = isPhonePortrait
-            ? 2
-            : ((avail + _gap) / (_minCardWidth + _gap)).floor().clamp(2, 12);
+        // 与安卓端同一套规则（round 而不是 floor），保证两端 / 数据库与年鉴
+        // 的列数在同样可用宽下一致。桌面端的 round 在部分宽度会比原来多一列、
+        // 卡片略窄（如可用宽 895–1000 时 4 列 → 5 列），换来「卡宽恒定 150–220」。
+        final columns = ((avail + _gap) / (_minCardWidth + _gap))
+            .round()
+            .clamp(2, 12);
         final cardWidth = (avail - _gap * (columns - 1)) / columns;
         return GridView.builder(
           controller: controller,
@@ -1327,20 +1324,22 @@ class _DetailTable extends StatelessWidget {
         return Column(
           children: [
             // 表头放在滚动区外面：列表往下滑时这一行一直置顶。
+            // 整行 42 高（2026-12-05 用户要求 360×42；原 6 + 40 + 4 = 50）：
+            // 内容 36、上下各留 3，间距对称。
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 _detailRowPadLeft,
-                6,
+                3,
                 _detailRowPadRight,
-                4,
+                3,
               ),
               child: SizedBox(
-                height: 40,
+                height: 36,
                 // 表头文字占满整行，列开关按钮叠在右上角：按钮不参与 Row 布局，
                 // 所以不会从「标题 / 放送 / …」那里抢走任何宽度。
                 child: Stack(
                   children: [
-                    // fill 让 Row 撑满 40 高，行内文字才会和右边按钮一样垂直居中。
+                    // fill 让 Row 撑满 36 高，行内文字才会和右边按钮一样垂直居中。
                     Positioned.fill(
                       child: Row(
                         children: [

@@ -30,6 +30,13 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = isDesktop();
+    final scheme = Theme.of(context).colorScheme;
+    // 顶部栏默认和底部导航栏同色（2026-12-05 用户要求）：M3 的 NavigationBar
+    // 默认背景就是 surfaceContainer，这里取同一个值 —— 以后要是给
+    // navigationBarTheme 设了颜色，顶部栏也跟着变，不用改两处。
+    final barColor = backgroundColor ??
+        NavigationBarTheme.of(context).backgroundColor ??
+        scheme.surfaceContainer;
     final appBarActions = <Widget>[...?actions];
     if (desktop) {
       if (!DesktopWindowConfig.showWindowButton) {
@@ -70,7 +77,7 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
                 child: appBarLeading,
               )
             : null,
-        backgroundColor: backgroundColor,
+        backgroundColor: barColor,
         leadingWidth: leadingWidth,
         automaticallyImplyLeading: false,
         systemOverlayStyle: SystemUiOverlayStyle(

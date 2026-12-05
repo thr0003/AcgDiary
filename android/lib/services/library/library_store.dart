@@ -809,6 +809,88 @@ class LibraryStore extends ChangeNotifier {
     return MergeResult(changed: changed, skipped: skipped);
   }
 
+  /// 用一份备份数据**整份替换**本地库（先清空再灌），返回写入条数。
+  ///
+  /// 与 [mergeJson] 的唯一差别：本地多出来的条目会被删掉。
+  ///
+  /// 这是 WebDAV 同步「以云端为准」那一条分支的落地方式，也是「删除能同步」
+  /// 的全部原理 —— 传的是「现在完整长什么样」，而不是「我又加了什么」。
+  ///
+  /// 两条前提：
+  /// - 调用方必须先把图片准备好（缺图下载 + `BackupImages.rewritePaths`），
+  ///   否则灌进来的会是另一台设备的绝对路径，图全断链；
+  /// - 先解析成功、再清空（这里就是这么做的）：解析失败直接抛，
+  ///   本地库一个字都不动，避免「清了一半发现格式错」。
+  Future<int> replaceAll(Map<String, dynamic> data) async {
+    final anime = <String, AnimeEntry>{};
+    final animeRaw = data['anime'];
+    if (animeRaw is List) {
+      for (final item in animeRaw) {
+        if (item is! Map) continue;
+        final entry = AnimeEntry.fromJson(Map<String, dynamic>.from(item));
+        if (entry.key.isEmpty) continue;
+        anime[entry.key] = entry;
+      }
+    }
+
+    final diaries = <String, DiaryEntry>{};
+    final diaryRaw = data['diaries'];
+    if (diaryRaw is List) {
+      for (final item in diaryRaw) {
+        if (item is! Map) continue;
+        final diary = DiaryEntry.fromJson(Map<String, dynamic>.from(item));
+        if (diary.id.isEmpty) continue;
+        diaries[diary.id] = diary;
+      }
+    }
+
+    final plans = <String, AnimePlan>{};
+    final planRaw = data['plans'];
+    if (planRaw is List) {
+      for (final item in planRaw) {
+        if (item is! Map) continue;
+        final plan = AnimePlan.fromJson(Map<String, dynamic>.from(item));
+        if (plan.id.isEmpty) continue;
+        plans[plan.id] = plan;
+      }
+    }
+
+    try {
+      await _animeBox?.clear();
+      if (anime.isNotEmpty) await _animeBox?.putAll(anime);
+      await _diaryBox?.clear();
+      if (diaries.isNotEmpty) await _diaryBox?.putAll(diaries);
+      await _planBox?.clear();
+      if (plans.isNotEmpty) await _planBox?.putAll(plans);
+    } catch (e) {
+      // 写盘失败必须让调用方知道：先 clear 再 putAll 不是原子的，中途失败会
+      // 留下「内存是新数据、磁盘是半截」的状态。原来这里只记日志照旧返回
+      // 成功条数，同步流程接着 commit 指纹 —— 下次同步就会报「已是最新」，
+      // 云端数据被挡在外面，本机却一直是空的。
+      KazumiLogger().e('Library: 整份替换写盘失败', error: e);
+      throw const LibraryWriteException(
+        '本地数据写入失败，这次同步已中止（云端未改动）',
+      );
+    }
+
+    _anime
+      ..clear()
+      ..addAll(anime);
+    _diaries
+      ..clear()
+      ..addAll(diaries);
+    _plans
+      ..clear()
+      ..addAll(plans);
+    _coverIndexDirty = true;
+    notifyListeners();
+    KazumiLogger().i(
+      'Library: 已整份替换为 ${anime.length} 部番剧 / '
+      '${diaries.length} 篇日记 / ${plans.length} 个计划',
+    );
+    return anime.length + diaries.length + plans.length;
+  }
+
   /// 解析 JSON 文本并合并，格式不对时抛 [FormatException]。
   Future<MergeResult> importJsonText(String text) async {
     final decoded = jsonDecode(text);
@@ -834,4 +916,17 @@ class MergeResult {
   final int skipped;
 
   bool get isEmpty => changed == 0;
+}
+
+/// 整份替换写盘失败。
+///
+/// 独立的类型（而不是随便一个 Exception）是为了让同步层能原样把
+/// [message] 交给结果弹窗：这句是给人看的，不需要再包一层技术细节。
+class LibraryWriteException implements Exception {
+  const LibraryWriteException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }

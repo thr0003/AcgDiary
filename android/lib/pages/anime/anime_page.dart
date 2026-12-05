@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
-import 'package:acg_diary/bean/dialog/dialog_helper.dart';
+import 'package:acg_diary/bean/appbar/scroll_shrink_scaffold.dart';
 import 'package:acg_diary/bean/widget/cover_wall.dart';
 import 'package:acg_diary/bean/widget/empty_state_widget.dart';
 import 'package:acg_diary/bean/widget/kazumi_menu.dart';
@@ -10,11 +9,12 @@ import 'package:acg_diary/modules/entry/anime_sort.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
+import 'package:acg_diary/pages/settings/sync_conflict_dialog.dart';
+import 'package:acg_diary/pages/settings/sync_result_dialog.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
-import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
@@ -229,15 +229,13 @@ class _AnimePageState extends State<AnimePage> {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
-      final report = await KanfanSync.instance.syncNow();
-      if (!mounted) return;
-      KazumiDialog.showToast(
-        message: switch (report.outcome) {
-          SyncOutcome.notConfigured => '还没有配置 WebDAV',
-          SyncOutcome.failed => '同步失败：${report.message}',
-          _ => '同步完成，合并 ${report.remoteChanged} 条',
-        },
+      final report = await KanfanSync.instance.syncNow(
+        onConflict: SyncConflictDialog.ask,
       );
+      if (!mounted) return;
+      await SyncResultDialog.show(context, report);
+      // 整份替换后旧对象已作废：等结果框关掉再回首页，免得把框一起 pop 掉。
+      if (report.replaced) KanfanSync.instance.returnHome();
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -364,33 +362,30 @@ class _AnimePageState extends State<AnimePage> {
     final theme = Theme.of(context);
     final entries = _entries;
 
-    return Scaffold(
-      appBar: SysAppBar(
-        needTopOffset: false,
-        toolbarHeight: 72,
-        title: Text(
-          '数据库',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+    // 顶栏高度交给 ScrollShrinkScaffold：展开 72，列表下滑时收到 56
+    // （2026-12-05 用户要求，五个主 tab 页统一）。
+    return ScrollShrinkScaffold(
+      title: Text(
+        '数据库',
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w700,
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: TextButton.icon(
-              onPressed: _syncing ? null : _sync,
-              icon: _syncing
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('同步'),
-            ),
-          ),
-        ],
       ),
+      actions: [
+        // 和日记页统一成纯图标（2026-12-05 用户要求）：
+        // 两个页面的同步入口都是 24 号 sync 图标，跑的时候换成 16 的转圈。
+        IconButton(
+          tooltip: '同步',
+          onPressed: _syncing ? null : _sync,
+          icon: _syncing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.sync_rounded),
+        ),
+      ],
       floatingActionButton: FloatingActionButton(
         onPressed: _addAnime,
         tooltip: '添加番剧',
@@ -404,13 +399,14 @@ class _AnimePageState extends State<AnimePage> {
           children: [
             _StatusTabs(selected: _status, onSelected: _setStatus),
             Padding(
-              // 上下只留 2：按钮本身 38，整行 42（原 8 + 42 + 6 = 50）。
-              // 上方的状态标签页自带留白，这一行再垫 8 就空得厉害。
+              // 上下各留 2：按钮本身 42，整行 46（2026-12-05 用户要求 360×46；
+              // 原来按钮 38、整行 42）。上方的状态标签页自带留白，这一行再垫 8
+              // 就空得厉害。
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
               // 顶部一行：左边统计，右边一排单按钮（标签 / 升降序 / 排序 / 视图），
               // 搜索按钮钉在最右边；点开搜索后整行换成输入框。
               child: SizedBox(
-                height: 38,
+                height: 42,
                 child: _searchOpen
                     ? _buildSearchField(context)
                     : _buildToolbar(context, entries.length),
@@ -864,16 +860,18 @@ class _ToolButton extends StatelessWidget {
   }
 }
 
-/// 按钮底座：统一 38 × 38 的圆角矩形。
+/// 按钮底座：统一 36 × 36 的圆角矩形。
 ///
-/// 子级直接吃紧约束撑满这块 38 × 38（以前套了 Center，InkWell 会缩到图标
+/// 子级直接吃紧约束撑满这块 36 × 36（以前套了 Center，InkWell 会缩到图标
 /// 那么小，热区和点击水波只有中间 18 × 18 一小团）；形状与裁剪都在这里，
 /// 子级的水波由 Material 统一裁成圆角。
 class _ToolSurface extends StatelessWidget {
   const _ToolSurface({required this.child, this.active = false});
 
   static const double radius = 10;
-  static const double size = 38;
+
+  /// 2026-12-05：工具栏整行 46 高，按钮按用户要求 36 × 36（原来是 38）。
+  static const double size = 36;
 
   final Widget child;
   final bool active;
@@ -982,7 +980,10 @@ class _CoverWall extends StatelessWidget {
 /// 卡片视图：左侧封面 + 右侧标题（最多三行）。
 ///
 /// 卡片固定 2:1（宽:高），高度由列宽算，窗口变宽只会加列、不会把卡片拉变形。
-/// 手机竖屏固定两列；电脑与手机横屏按可用宽度算列数（最小卡宽 200、缝 10）。
+/// 列数一律按可用宽度算（最小卡宽 200、缝 10，下限 2、上限 12），不再区分
+/// 「手机竖屏 / 其余」：手机竖屏 328 宽自然落成两列，平板竖屏 568 宽落成三列。
+/// 2026-12-05 用户：「卡片视图手机竖屏不要强制两列」，原来那条竖屏特例会把
+/// 平板竖屏也锁成两列（平板在安卓上同样非桌面 + 竖屏）。
 class _AnimeList extends StatelessWidget {
   const _AnimeList({
     required this.entries,
@@ -1000,15 +1001,15 @@ class _AnimeList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPhonePortrait =
-        !isDesktop() &&
-        MediaQuery.orientationOf(context) == Orientation.portrait;
     return LayoutBuilder(
       builder: (context, constraints) {
         final avail = constraints.maxWidth - _pagePadding * 2;
-        final columns = isPhonePortrait
-            ? 2
-            : ((avail + _gap) / (_minCardWidth + _gap)).floor().clamp(2, 12);
+        // 用 round 而不是 floor：floor 在 600dp 平板（可用 568）上算成
+        // 2.7 → 2 列，正好是「平板竖过来也只有两列」那个毛病；round 得 3 列。
+        // 手机竖屏 328 → 1.6 → round 成 2 列，与原来写死两列的结果完全一致。
+        final columns = ((avail + _gap) / (_minCardWidth + _gap))
+            .round()
+            .clamp(2, 12);
         final cardWidth = (avail - _gap * (columns - 1)) / columns;
         return GridView.builder(
           controller: controller,
@@ -1278,20 +1279,22 @@ class _DetailTable extends StatelessWidget {
         return Column(
           children: [
             // 表头放在滚动区外面：列表往下滑时这一行一直置顶。
+            // 整行 42 高（2026-12-05 用户要求 360×42；原 6 + 40 + 4 = 50）：
+            // 内容 36、上下各留 3，间距对称。
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 _detailRowPadLeft,
-                6,
+                3,
                 _detailRowPadRight,
-                4,
+                3,
               ),
               child: SizedBox(
-                height: 40,
+                height: 36,
                 // 表头文字占满整行，列开关按钮叠在右上角：按钮不参与 Row 布局，
                 // 所以不会从「标题 / 放送 / …」那里抢走任何宽度。
                 child: Stack(
                   children: [
-                    // fill 让 Row 撑满 40 高，行内文字才会和右边按钮一样垂直居中。
+                    // fill 让 Row 撑满 36 高，行内文字才会和右边按钮一样垂直居中。
                     Positioned.fill(
                       child: Row(
                         children: [

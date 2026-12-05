@@ -51,11 +51,13 @@ class BangumiCardLayout {
   static const double minCardWidth = 200;
 
   /// [usableWidth] 是已经扣掉左右内边距的可用宽度。
-  factory BangumiCardLayout.of(double usableWidth, {bool phonePortrait = false}) {
+  ///
+  /// 列数只由可用宽度算（round，不是 floor）——与数据库「卡片」视图的
+  /// `_AnimeList` 同一套规则。2026-12-05 去掉了永远不会生效的
+  /// `phonePortrait` 参数（桌面端恒为 false），保住两端源码一致。
+  factory BangumiCardLayout.of(double usableWidth) {
     final avail = usableWidth.clamp(0.0, double.infinity);
-    final columns = phonePortrait
-        ? 2
-        : ((avail + gap) / (minCardWidth + gap)).floor().clamp(2, 12);
+    final columns = ((avail + gap) / (minCardWidth + gap)).round().clamp(2, 12);
     final cardWidth = (avail - gap * (columns - 1)) / columns;
     return BangumiCardLayout._(
       columns: columns,

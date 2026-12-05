@@ -11,7 +11,6 @@ import 'package:acg_diary/bean/widget/loading_indicator.dart';
 import 'package:acg_diary/modules/bangumi/bangumi_item.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
 import 'package:acg_diary/services/logging/logger.dart';
-import 'package:acg_diary/utils/device.dart';
 import 'package:acg_diary/utils/theme.dart';
 
 /// 年鉴的两种展示形态（会话 CT 加）：封面墙 / 卡片，没有「详细信息」。
@@ -426,13 +425,10 @@ class _YearbookPageState extends State<YearbookPage> {
   }
 
   /// 卡片：与数据库「卡片」视图同款 2:1 卡片（左封面 + 右标题）。
+  ///
+  /// 列数只按可用宽度算，不再传「手机竖屏」——见 `BangumiCardMetrics.of`。
   Widget _buildCards(double inset, double contentWidth) {
-    final metrics = BangumiCardMetrics.of(
-      contentWidth,
-      phonePortrait:
-          !isDesktop() &&
-          MediaQuery.orientationOf(context) == Orientation.portrait,
-    );
+    final metrics = BangumiCardMetrics.of(contentWidth);
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(inset, 0, inset, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

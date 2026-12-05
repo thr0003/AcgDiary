@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:saver_gallery/saver_gallery.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
@@ -98,6 +99,16 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
     );
   }
 
+  /// 导出用的文件名：项目名里的非法字符（Windows 的文件名校验会直接抛错）
+  /// 换成空格，过长截断。和日记图片的 `_fileName` 同一套规则。
+  String _posterFileName(String name) {
+    var base = name.trim();
+    if (base.isEmpty) base = '最佳盘点';
+    base = base.replaceAll(RegExp(r'[\\/:*?"<>|\r\n\t]'), ' ').trim();
+    if (base.length > 60) base = base.substring(0, 60).trim();
+    return '$base.png';
+  }
+
   Future<void> _exportPoster() async {
     final project = _project;
     if (project == null || _exporting) return;
@@ -107,13 +118,37 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
           _posterKey.currentContext?.findRenderObject()
               as RenderRepaintBoundary?;
       if (boundary == null) return;
-      final image = await boundary.toImage(pixelRatio: 2);
+      // 画布固定 1920 宽，2 倍导出就是 3840；长海报竖着能到上万像素，
+      // 超过 GPU 最大纹理尺寸会直接抛错。按 8192 封顶把倍率折下来，
+      // 正常长度仍是 2 倍，特别长的海报自动降倍（画布本身就够清晰）。
+      final size = boundary.size;
+      final longest = math.max(size.width, size.height);
+      final pixelRatio = longest <= 0 ? 2.0 : math.min(2.0, 8192 / longest);
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (data == null) return;
       final bytes = data.buffer.asUint8List();
+      final name = _posterFileName(project.name);
+      // 手机直接进相册（和日记图片保存同一套 SaverGallery），不弹系统的
+      // 「保存到…」对话框：SAF 那条路返回的不是可写路径，还得把整张图塞进
+      // 内存，多一步反而更容易失败。桌面仍然走另存为。
+      if (Platform.isAndroid || Platform.isIOS) {
+        final saved = await SaverGallery.saveImage(
+          bytes,
+          fileName: name,
+          skipIfExists: false,
+        );
+        if (!saved.isSuccess) {
+          throw StateError(saved.errorMessage ?? 'Gallery save failed');
+        }
+        if (!mounted) return;
+        KazumiDialog.showToast(message: '海报已保存到相册');
+        return;
+      }
       final picked = await FilePicker.platform.saveFile(
         dialogTitle: '保存海报',
-        fileName: '${project.name}.png',
+        fileName: name,
         type: FileType.custom,
         allowedExtensions: const ['png'],
       );

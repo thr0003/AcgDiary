@@ -10,15 +10,35 @@ class HeaderBlurBackground extends StatelessWidget {
   const HeaderBlurBackground({
     super.key,
     required this.imageUrl,
+    this.opacity = 0.4,
+    this.fadeStart = 0.8,
+    this.bottomFeatherHeight = 48,
+    this.topScrimHeight = 0,
+    this.topScrimOpacity = 0.72,
   });
 
   static const double _downsample = 0.5;
   static const double _blurSigma = 15.0;
-  static const double _opacity = 0.4;
   static const double _edgeBleed = 32.0;
-  static const double _bottomFeatherHeight = 48.0;
 
   final String imageUrl;
+
+  /// 模糊层强度。头部用 0.4；铺满整页时（详情页）会压到 0.3 上下，
+  /// 否则下面的文字压不住，看着发花。
+  final double opacity;
+
+  /// 从自身高度的百分之多少开始往下渐隐到页面底色。
+  /// 头部默认 0.8（只有最底下一小截化开）；整页背景会提前到 0.6 左右，
+  /// 让下半屏慢慢回到干净底色，长列表读起来才不累。
+  final double fadeStart;
+
+  /// 底部渐隐带的高度。
+  final double bottomFeatherHeight;
+
+  /// 顶部压一层页面底色的高度（0 = 不压）。整页背景时用它垫在状态栏 +
+  /// 顶栏后面，图标才不会被花掉的封面图吃掉对比度。
+  final double topScrimHeight;
+  final double topScrimOpacity;
 
   @override
   Widget build(BuildContext context) {
@@ -45,14 +65,14 @@ class HeaderBlurBackground extends StatelessWidget {
             children: [
               ShaderMask(
                 shaderCallback: (bounds) {
-                  return const LinearGradient(
+                  return LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
+                    colors: const [
                       Colors.white,
                       Colors.transparent,
                     ],
-                    stops: [0.8, 1],
+                    stops: [fadeStart, 1],
                   ).createShader(bounds);
                 },
                 child: Align(
@@ -77,7 +97,7 @@ class HeaderBlurBackground extends StatelessWidget {
                             fadeInDuration: Duration.zero,
                             fadeOutDuration: Duration.zero,
                             filterQuality: FilterQuality.low,
-                            color: Colors.white.withValues(alpha: _opacity),
+                            color: Colors.white.withValues(alpha: opacity),
                             colorBlendMode: BlendMode.modulate,
                           ),
                         ),
@@ -86,11 +106,34 @@ class HeaderBlurBackground extends StatelessWidget {
                   ),
                 ),
               ),
+              if (topScrimHeight > 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: topScrimHeight,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          backgroundColor.withValues(alpha: topScrimOpacity),
+                          backgroundColor.withValues(
+                            alpha: topScrimOpacity * 0.45,
+                          ),
+                          backgroundColor.withValues(alpha: 0),
+                        ],
+                        stops: const [0, 0.6, 1],
+                      ),
+                    ),
+                  ),
+                ),
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: _bottomFeatherHeight,
+                height: bottomFeatherHeight,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(

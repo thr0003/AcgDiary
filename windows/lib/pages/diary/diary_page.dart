@@ -16,9 +16,13 @@ import 'package:acg_diary/modules/entry/review_bubble.dart';
 import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
 import 'package:acg_diary/pages/diary/diary_images.dart';
+import 'package:acg_diary/pages/settings/sync_conflict_dialog.dart';
+import 'package:acg_diary/pages/settings/sync_result_dialog.dart';
 import 'package:acg_diary/services/library/library_store.dart';
+import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
+import 'package:acg_diary/services/sync/kanfan_sync.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
@@ -71,6 +75,10 @@ class _DiaryPageState extends State<DiaryPage> {
   String _focusDate = '';
   String _keyword = '';
   bool _searching = false;
+
+  /// 同步进行中：按钮换成转圈并禁用，防重复点（和「数据库」页一致）。
+  bool _syncing = false;
+
   bool _programmaticScroll = false;
   bool _newestFirst = GStorage.getSetting(AppSettings.diarySortNewest);
   int _memoryIndex = 0;
@@ -310,6 +318,31 @@ class _DiaryPageState extends State<DiaryPage> {
 
   // ------------------------------------------------------------------ 操作
 
+  /// 右上角「同步」：和「数据库」页同一个入口、同一套结果弹窗。
+  ///
+  /// 日记页以前只能绕去设置里同步，用户 2026-12-05 要求在这里也放一个。
+  /// 同步会整体替换本地数据，`LibraryStore` 的通知会自己把列表刷一遍。
+  Future<void> _sync() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final report = await KanfanSync.instance.syncNow(
+        onConflict: SyncConflictDialog.ask,
+      );
+      if (!mounted) return;
+      await SyncResultDialog.show(context, report);
+      // 整份替换后旧对象已作废：等结果框关掉再回首页，免得把框一起 pop 掉。
+      if (report.replaced) KanfanSync.instance.returnHome();
+    } catch (error) {
+      KazumiLogger().w('DiaryPage: sync failed', error: error);
+      if (mounted) {
+        await SyncResultDialog.showError(context, error, title: '同步没有成功');
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
   Future<void> _openEditor({DiaryEntry? diary, String? date}) async {
     await context.pushNamed(
       '/diaryEditor/',
@@ -516,18 +549,33 @@ class _DiaryPageState extends State<DiaryPage> {
         ? 0
         : _memoryIndex.clamp(0, memories.length - 1);
 
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: SysAppBar(
+        // 和数据库 / 计划表 / 小组件等其他 tab 对齐：72 高的工具栏 +
+        // headlineSmall 加粗标题（2026-12-05 用户指出电脑版日记的顶栏
+        // 比其他页矮一截，原来是没传 toolbarHeight，走了默认的 56）。
+        needTopOffset: false,
+        toolbarHeight: 72,
         title: _searching
             ? TextField(
                 autofocus: true,
+                // 工具栏 72 了，输入框字号也跟着抬一档，不然显得很小。
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
                 decoration: const InputDecoration(
                   hintText: '搜索日记',
                   border: InputBorder.none,
                 ),
                 onChanged: (value) => setState(() => _keyword = value),
               )
-            : const Text('日记'),
+            : Text(
+                '日记',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
         actions: [
           IconButton(
             tooltip: _searching ? '关闭搜索' : '搜索日记',
@@ -536,6 +584,20 @@ class _DiaryPageState extends State<DiaryPage> {
               _searching = !_searching;
               if (!_searching) _keyword = '';
             }),
+          ),
+          // 同步按钮和「数据库」页同位置（最右）。原来跟数据库页一样带「同步」两个字，
+          // 但搜索激活后标题位是输入框，窄窗口下被两个 action 挤得太窄，
+          // 2026-12-05 用户要求收成纯图标。
+          IconButton(
+            tooltip: '同步',
+            onPressed: _syncing ? null : _sync,
+            icon: _syncing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
           ),
         ],
       ),

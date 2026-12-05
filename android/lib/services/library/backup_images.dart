@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_paths.dart';
 import 'package:acg_diary/services/storage/cover_paths.dart';
+import 'package:acg_diary/utils/file_names.dart';
 
 /// 备份里的图片打包 / 还原。
 ///
@@ -32,7 +31,7 @@ class BackupImages {
   /// [includeCache] 为 true 时，私有目录里的封面副本也一并打。
   static bool isPackable(String path, {required bool includeCache}) {
     if (path.trim().isEmpty) return false;
-    final name = p.basename(path).toLowerCase();
+    final name = baseNameOf(path).toLowerCase();
     // 日记配图：always 打包。
     if (name.startsWith('diary_')) return true;
     // 私有目录里的副本：打包图片时一并带。
@@ -119,7 +118,7 @@ class BackupImages {
     final result = <({File file, String name})>[];
     final seen = <String>{};
     for (final raw in collectPaths(data, includeCache: includeCache)) {
-      final name = p.basename(raw);
+      final name = baseNameOf(raw);
       if (name.isEmpty || !seen.add(name)) continue;
       File? file;
       final direct = File(raw);
@@ -152,7 +151,7 @@ class BackupImages {
   }) {
     final names = <String>{};
     for (final raw in collectPaths(data, includeCache: includeCache)) {
-      final name = p.basename(raw);
+      final name = baseNameOf(raw);
       if (name.isNotEmpty) names.add(name);
     }
     return names.toList();
@@ -204,6 +203,55 @@ class BackupImages {
     return mapping;
   }
 
+  /// 删除本机「已经没有任何数据引用」的日记配图，返回删除张数。
+  ///
+  /// 场景：在另一台设备上删掉一张配图并同步过来之后，本机那个文件还在
+  /// （日记已经不再引用它），白占空间。这里在每次同步成功后扫一遍。
+  ///
+  /// 四条安全线，缺一条都可能误删：
+  /// 1. **只处理 `diary_` 前缀** —— 绝不碰 `widget_covers/` 里能重下的封面缓存；
+  /// 2. **引用集合为空时一张都不删** —— 数据异常时不能把图全清了；
+  /// 3. 只删文件，不递归、不删目录；
+  /// 4. 只在同步成功之后由调用方触发（半截数据下不扫）。
+  static Future<int> pruneLocalOrphans(Map<String, dynamic> data) async {
+    final referenced = <String>{
+      for (final name in packableNames(data))
+        if (name.startsWith('diary_')) name,
+    };
+    // 安全线 2。
+    if (referenced.isEmpty) return 0;
+
+    final support = await AppPaths.supportPath();
+    final dir = Directory('$support${Platform.pathSeparator}diary_images');
+    if (!await dir.exists()) return 0;
+
+    var removed = 0;
+    List<FileSystemEntity> entries;
+    try {
+      entries = await dir.list(followLinks: false).toList();
+    } catch (e) {
+      KazumiLogger().w('BackupImages: 列出本地配图失败', error: e);
+      return 0;
+    }
+    for (final entity in entries) {
+      if (entity is! File) continue;
+      final name = baseNameOf(entity.path);
+      if (!name.startsWith('diary_')) continue;
+      if (referenced.contains(name)) continue;
+      try {
+        await entity.delete();
+        removed++;
+      } catch (e) {
+        KazumiLogger().w('BackupImages: 删除本地孤儿图失败 $name', error: e);
+      }
+    }
+    if (removed > 0) {
+      await CoverPaths.reload();
+      KazumiLogger().i('BackupImages: 已清理 $removed 张无人引用的本地配图');
+    }
+    return removed;
+  }
+
   /// 导入后把数据里的图片路径改成本机可用的形式。
   ///
   /// - 番剧封面：统一写**文件名**；对应文件没进包（或本来就找不到）就置空，
@@ -220,7 +268,7 @@ class BackupImages {
 
     /// 日记 / 小组件：优先用刚还原的映射，其次按文件名在私有目录里找。
     String fixFile(String stored) {
-      final name = p.basename(stored);
+      final name = baseNameOf(stored);
       final target = available[name] ?? CoverPaths.resolve(stored);
       if (target == null) return stored;
       if (stored == target) return stored;
@@ -231,7 +279,7 @@ class BackupImages {
     /// 番剧封面：只留文件名。
     String fixCover(String stored) {
       if (stored.trim().isEmpty) return '';
-      final name = p.basename(stored);
+      final name = baseNameOf(stored);
       final target = available[name] ?? CoverPaths.resolve(stored);
       count++;
       return target == null ? '' : name;

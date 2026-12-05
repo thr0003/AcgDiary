@@ -993,160 +993,177 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       );
     }
     return Scaffold(
-      body: NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) => [
-          SliverAppBar(
-            pinned: true,
-            floating: false,
-            snap: false,
-            scrolledUnderElevation: 0,
-            backgroundColor: Theme.of(context).colorScheme.surface,
-            // 和 Bangumi 详情页用同一张 300 高的信息卡：kToolbarHeight + 8 的上边距
-            // + 卡片 300 + 底部留白 4（原来 16，用户要求「下方板块上移一点」）。
-            expandedHeight: kToolbarHeight + 8 + 300 + 4,
-            // 顶栏不放番剧名：下面那张信息卡顶部就是同一个名字，重复了一遍。
-            // 收起后顶栏只留返回键和三点菜单。
-            leading: IconButton(
-              onPressed: () => context.maybePop(),
-              icon: const Icon(Icons.arrow_back),
-            ),
-            actions: [
-              KazumiMoreButton(
-                tooltip: '更多操作',
-                // AppBar 的 actions 槽位高 48，热区跟着放到 48。
-                size: 48,
-                menuChildren: [
-                  KazumiMenuItem(
-                    label: '跳转到 Bangumi 详情页',
-                    leadingIcon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
-                  ),
-                  KazumiMenuItem(
-                    label: '重新映射到番剧',
-                    leadingIcon: const Icon(Icons.sync_alt, size: 18),
-                    onPressed: _remapAnime,
-                  ),
-                  KazumiMenuItem(
-                    label: '重新获取番剧信息',
-                    leadingIcon: const Icon(Icons.refresh, size: 18),
-                    onPressed: _refreshInfo,
-                  ),
-                  KazumiMenuItem(
-                    label: '添加到计划',
-                    leadingIcon: const Icon(
-                      Icons.playlist_add_rounded,
-                      size: 18,
-                    ),
-                    onPressed: () => showAddToPlanDialog(context, entry.key),
-                  ),
-                  const KazumiMenuDivider(),
-                  KazumiMenuItem(
-                    label: '删除这条档案',
-                    leadingIcon: const Icon(Icons.delete_outline, size: 18),
-                    destructive: true,
-                    onPressed: _delete,
-                  ),
-                ],
+      body: Stack(
+        children: [
+          // 整页沉浸背景（2026-12-05 用户要求照搬 Kazumi 手机版那套）：
+          // 模糊封面铺满整个页面 —— 包括下面「我的记录」那一屏，内容浮在上面。
+          // 顶部压一层页面底色垫住状态栏和返回键；下缘 72 化开，长列表读着不花。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: HeaderBlurBackground(
+                imageUrl: entry.coverUrl,
+                opacity: 0.32,
+                fadeStart: 0.6,
+                bottomFeatherHeight: 72,
+                topScrimHeight:
+                    MediaQuery.paddingOf(context).top + kToolbarHeight + 40,
               ),
-            ],
-            flexibleSpace: FlexibleSpaceBar(
-              collapseMode: CollapseMode.pin,
-              background: Stack(
-                children: [
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: HeaderBlurBackground(imageUrl: entry.coverUrl),
+            ),
+          ),
+          Positioned.fill(
+            child: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                SliverAppBar(
+                  pinned: true,
+                  floating: false,
+                  snap: false,
+                  scrolledUnderElevation: 0,
+                  // 背景交给后面那一整页的模糊封面，顶栏自己透明：
+                  // 展开时状态栏 / 返回键直接压在图上看，才是沉浸的观感。
+                  backgroundColor: Colors.transparent,
+                  // 和 Bangumi 详情页用同一张 300 高的信息卡：kToolbarHeight + 8 的上边距
+                  // + 卡片 300 + 底部留白 4（原来 16，用户要求「下方板块上移一点」）。
+                  expandedHeight: kToolbarHeight + 8 + 300 + 4,
+                  // 顶栏不放番剧名：下面那张信息卡顶部就是同一个名字，重复了一遍。
+                  // 收起后顶栏只留返回键和三点菜单。
+                  leading: IconButton(
+                    onPressed: () => context.maybePop(),
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  actions: [
+                    KazumiMoreButton(
+                      tooltip: '更多操作',
+                      // AppBar 的 actions 槽位高 48，热区跟着放到 48。
+                      size: 48,
+                      menuChildren: [
+                        KazumiMenuItem(
+                          label: '跳转到 Bangumi 详情页',
+                          leadingIcon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 18,
+                          ),
+                          onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
+                        ),
+                        KazumiMenuItem(
+                          label: '重新映射到番剧',
+                          leadingIcon: const Icon(Icons.sync_alt, size: 18),
+                          onPressed: _remapAnime,
+                        ),
+                        KazumiMenuItem(
+                          label: '重新获取番剧信息',
+                          leadingIcon: const Icon(Icons.refresh, size: 18),
+                          onPressed: _refreshInfo,
+                        ),
+                        KazumiMenuItem(
+                          label: '添加到计划',
+                          leadingIcon: const Icon(
+                            Icons.playlist_add_rounded,
+                            size: 18,
+                          ),
+                          onPressed: () => showAddToPlanDialog(context, entry.key),
+                        ),
+                        const KazumiMenuDivider(),
+                        KazumiMenuItem(
+                          label: '删除这条档案',
+                          leadingIcon: const Icon(Icons.delete_outline, size: 18),
+                          destructive: true,
+                          onPressed: _delete,
+                        ),
+                      ],
+                    ),
+                  ],
+                  flexibleSpace: FlexibleSpaceBar(
+                    collapseMode: CollapseMode.pin,
+                    background: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          16,
+                          kToolbarHeight + 8,
+                          16,
+                          4,
+                        ),
+                        // 直接复用 Bangumi 详情页那张信息卡，只关掉底部按钮区
+                        // （数据库页自己就是编辑页，不该出现追番 / 跳转入口）。
+                        // 这样两页的排布和尺寸不会再各调各的。
+                        child: BangumiInfoCardV(
+                          bangumiItem: _toBangumiItem(entry),
+                          isLoading: false,
+                          showRating: entry.score > 0,
+                          showActions: false,
+                        ),
+                      ),
                     ),
                   ),
-                  SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        16,
-                        kToolbarHeight + 8,
-                        16,
-                        4,
-                      ),
-                      // 直接复用 Bangumi 详情页那张信息卡，只关掉底部按钮区
-                      // （数据库页自己就是编辑页，不该出现追番 / 跳转入口）。
-                      // 这样两页的排布和尺寸不会再各调各的。
-                      child: BangumiInfoCardV(
-                        bangumiItem: _toBangumiItem(entry),
-                        isLoading: false,
-                        showRating: entry.score > 0,
-                        showActions: false,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
+              ],
+              body: LayoutBuilder(
+                builder: (context, constraints) {
+                  final right = _RightPane(
+                    entry: entry,
+                    status: _status,
+                    startDate: _startDate,
+                    finishDate: _finishDate,
+                    startApproxLabel: _approxYear > 0
+                        ? AnimeEntry.approxLabelFor(
+                            _approxYear,
+                            _approxMonth,
+                            _approxDay,
+                          )
+                        : null,
+                    finishApproxLabel: _finishApproxYear > 0
+                        ? AnimeEntry.approxLabelFor(
+                            _finishApproxYear,
+                            _finishApproxMonth,
+                            _finishApproxDay,
+                          )
+                        : null,
+                    ratingController: _rating,
+                    onRatingChanged: (_) => _markTyping(),
+                    ratingFocus: _ratingFocus,
+                    personalTags: _personalTags,
+                    onAddTag: _addPersonalTag,
+                    onRemoveTag: _removePersonalTag,
+                    onStatus: (status) {
+                      setState(() {
+                        _status = status;
+                        final dates = autoFillDatesOnStatusChange(
+                          startDate: _startDate,
+                          finishDate: _finishDate,
+                          startApprox: _approxYear > 0,
+                          finishApprox: _finishApproxYear > 0,
+                          next: status,
+                        );
+                        _startDate = dates.startDate;
+                        _finishDate = dates.finishDate;
+                      });
+                      _persist();
+                    },
+                    onPickStart: () => _pickDate(start: true),
+                    onPickFinish: () => _pickDate(start: false),
+                    onClearStart: _clearStartDate,
+                    onClearFinish: _clearFinishDate,
+                    reviews: _reviews,
+                    reviewsExpanded: _reviewsExpanded,
+                    onToggleExpanded: () =>
+                        setState(() => _reviewsExpanded = !_reviewsExpanded),
+                    onAddReview: _addReview,
+                    onDeleteReview: _deleteReview,
+                    onEditReview: _markTyping,
+                    pendingDeletion: _pendingDeletion,
+                    onUndoDelete: _undoDelete,
+                    diaries: LibraryStore.instance.diariesOf(entry.key),
+                    onAddDiary: _addDiary,
+                  );
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    children: [right],
+                  );
+                },
               ),
             ),
           ),
         ],
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final right = _RightPane(
-                entry: entry,
-                status: _status,
-                startDate: _startDate,
-                finishDate: _finishDate,
-                startApproxLabel: _approxYear > 0
-                    ? AnimeEntry.approxLabelFor(
-                        _approxYear,
-                        _approxMonth,
-                        _approxDay,
-                      )
-                    : null,
-                finishApproxLabel: _finishApproxYear > 0
-                    ? AnimeEntry.approxLabelFor(
-                        _finishApproxYear,
-                        _finishApproxMonth,
-                        _finishApproxDay,
-                      )
-                    : null,
-                ratingController: _rating,
-                onRatingChanged: (_) => _markTyping(),
-                ratingFocus: _ratingFocus,
-                personalTags: _personalTags,
-                onAddTag: _addPersonalTag,
-                onRemoveTag: _removePersonalTag,
-                onStatus: (status) {
-                  setState(() {
-                    _status = status;
-                    final dates = autoFillDatesOnStatusChange(
-                      startDate: _startDate,
-                      finishDate: _finishDate,
-                      startApprox: _approxYear > 0,
-                      finishApprox: _finishApproxYear > 0,
-                      next: status,
-                    );
-                    _startDate = dates.startDate;
-                    _finishDate = dates.finishDate;
-                  });
-                  _persist();
-                },
-                onPickStart: () => _pickDate(start: true),
-                onPickFinish: () => _pickDate(start: false),
-                onClearStart: _clearStartDate,
-                onClearFinish: _clearFinishDate,
-                reviews: _reviews,
-                reviewsExpanded: _reviewsExpanded,
-                onToggleExpanded: () =>
-                    setState(() => _reviewsExpanded = !_reviewsExpanded),
-                onAddReview: _addReview,
-                onDeleteReview: _deleteReview,
-                onEditReview: _markTyping,
-                pendingDeletion: _pendingDeletion,
-                onUndoDelete: _undoDelete,
-                diaries: LibraryStore.instance.diariesOf(entry.key),
-                onAddDiary: _addDiary,
-              );
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [right],
-            );
-          },
-        ),
       ),
     );
   }

@@ -12,14 +12,14 @@ class BangumiCardMetrics {
   static const double minCardWidth = 200;
 
   /// [usableWidth] 是**已扣掉左右内边距**的可用宽度。
-  factory BangumiCardMetrics.of(
-    double usableWidth, {
-    bool phonePortrait = false,
-  }) {
+  ///
+  /// 列数只由可用宽度算（round，不是 floor）——与数据库「卡片」视图的
+  /// `_AnimeList` 同一套规则。2026-12-05 去掉了「手机竖屏固定两列」的参数：
+  /// 那条件（非桌面 + 竖屏）会把平板竖屏一起锁成两列。手机竖屏 328 宽
+  /// round 出来仍是 2 列，平板 568 宽得 3 列。
+  factory BangumiCardMetrics.of(double usableWidth) {
     final avail = usableWidth.clamp(0.0, double.infinity);
-    final columns = phonePortrait
-        ? 2
-        : ((avail + gap) / (minCardWidth + gap)).floor().clamp(2, 12);
+    final columns = ((avail + gap) / (minCardWidth + gap)).round().clamp(2, 12);
     final cardWidth = (avail - gap * (columns - 1)) / columns;
     return BangumiCardMetrics(
       columns: columns,
