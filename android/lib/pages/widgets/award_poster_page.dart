@@ -118,12 +118,15 @@ class _AwardPosterPageState extends State<AwardPosterPage> {
           _posterKey.currentContext?.findRenderObject()
               as RenderRepaintBoundary?;
       if (boundary == null) return;
-      // 画布固定 1920 宽，2 倍导出就是 3840；长海报竖着能到上万像素，
-      // 超过 GPU 最大纹理尺寸会直接抛错。按 8192 封顶把倍率折下来，
-      // 正常长度仍是 2 倍，特别长的海报自动降倍（画布本身就够清晰）。
+      // 画布本身就是按 1920 宽设计的，导出就 1:1 出（1920 像素宽），
+      // 文字按设计尺寸直接画，没有缩放插值，反而最锐利。
+      // 原来这里固定 2 倍：19 条的海报会变成 3840 × 6600（2500 万像素），
+      // PNG 编码 + 传相册要十秒左右；而且长边常超过手机 GPU 的 4096 纹理
+      // 上限，会退回软件光栅化，慢上加慢。
+      // 只有长边超过 8192（条目特别多、字号放很大）才按上限把倍率折下来。
       final size = boundary.size;
       final longest = math.max(size.width, size.height);
-      final pixelRatio = longest <= 0 ? 2.0 : math.min(2.0, 8192 / longest);
+      final pixelRatio = longest <= 0 ? 1.0 : math.min(1.0, 8192 / longest);
       final image = await boundary.toImage(pixelRatio: pixelRatio);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();

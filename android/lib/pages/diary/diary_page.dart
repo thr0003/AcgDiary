@@ -23,6 +23,8 @@ import 'package:acg_diary/services/logging/logger.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/storage.dart';
 import 'package:acg_diary/services/sync/kanfan_sync.dart';
+import 'package:acg_diary/utils/anime_season.dart';
+import 'package:acg_diary/utils/image_decode.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 import 'package:acg_diary/utils/page_memory.dart';
 import 'package:acg_diary/utils/theme.dart';
@@ -78,15 +80,31 @@ class _DiaryPageState extends State<DiaryPage>
   static const int _wantToWatchMemoryDays = 180;
 
   /// 一轮回忆拿几条。全摆出来太多，看完也记不住。
-  static const int _memoryPerSession = 5;
+  static const int _memoryPerSession = 7;
+
+  /// 同一类回忆最多占几个名额。内容池子薄时会自动放宽（见 `_refreshMemories`），
+  /// 但只要还有别的类可出，就不让「等了 N 天」这种按条目数堆量的类别霸屏。
+  static const int _maxPerKind = 2;
 
   /// 每条回忆停留多久，到点自动换下一条。
   static const Duration _memoryInterval = Duration(seconds: 7);
 
-  final ScrollController _scroll = ScrollController();
+  /// 上次离开这一页时的滚动位置（进程内记忆，退出即清）。
+  ///
+  /// **必须建控制器时就喂给 `initialScrollOffset`**：切 tab 回来整页是重建的，
+  /// 「先按 0 排一帧、等第一帧结束再 jumpTo」会先亮一帧「顶端 + 日历全展开」，
+  /// 然后猛地跳到原来的位置 —— 看起来就是闪一下（2026-12-08 用户报的现象）。
+  late final double _savedOffset = PageMemory.readOffset(_scrollMemoryKey) ?? 0;
+
+  late final ScrollController _scroll =
+      ScrollController(initialScrollOffset: _savedOffset);
 
   /// 滚动位置在 [PageMemory] 里的键（进程内记忆，退出即清）。
   static const String _scrollMemoryKey = 'diary.offset';
+
+  /// 日历当前月份也记一份：位置接回来时月份跟着接回来，不然日历会先闪一下
+  /// 「最新那个月」，等第一帧结束才校准（进程内记忆，退出即清）。
+  static const String _monthMemoryKey = 'diary.visibleMonth';
 
   /// 滚动区视口的参照物：_syncMonthFromScroll 用它取 viewport 顶部，
   /// 判断哪个 Months 标题已经滚到顶上，从而把日历切到对应月份。
@@ -101,6 +119,14 @@ class _DiaryPageState extends State<DiaryPage>
   );
 
   DateTime _initialVisibleMonth() {
+    // 停在半路时用上次记下的月份；在顶端（或者没记过）就按原规则 ——
+    // 列表顶端那个月才是「最新一篇所在月」，记下的月份可能停在别处。
+    if (_savedOffset > 0) {
+      final remembered = PageMemory.read<DateTime>(_monthMemoryKey);
+      if (remembered != null) {
+        return DateTime(remembered.year, remembered.month);
+      }
+    }
     final diaries = LibraryStore.instance.allDiaries;
     if (diaries.isEmpty) {
       final now = DateTime.now();
@@ -151,9 +177,26 @@ class _DiaryPageState extends State<DiaryPage>
   /// 月份联动要拿「日历下边缘」当参照线，所以得知道它是 292 还是已经收到 68。
   /// 初值按当前展开状态给，别写死 68 —— 否则页面重建后第一帧就被当成「收起着」，
   /// 点一下箭头会去补偿一段根本不存在的位移。
-  late double _headerVisibleExtent = _calendarExpanded
-      ? _calendarExpandedExtent
-      : _calendarCollapsedExtent;
+  late double _headerVisibleExtent = _initialHeaderExtent();
+
+  /// 首帧日历占多高。
+  ///
+  /// 位置已经被 [_savedOffset] 接回来了，可见高度就按同一个位移反推 ——
+  /// 一律按「展开 292」算的话，位置在中段时第一帧会把日历当成全开的，
+  /// 月份联动也会拿错的参照线去比。
+  double _initialHeaderExtent() {
+    if (_calendarPinned == true) return _calendarExpandedExtent;
+    if (_calendarPinned == false) return _calendarCollapsedExtent;
+    // `_calendarExpanded` 记的是「用户上一次手动选的是展开还是收起」，
+    // 滚动收缩期间它一直是 true，所以只能当上限，不能直接当可见高度。
+    final upper = _calendarExpanded
+        ? _calendarExpandedExtent
+        : _calendarCollapsedExtent;
+    return (_calendarExpandedExtent - _savedOffset).clamp(
+      _calendarCollapsedExtent,
+      upper,
+    );
+  }
 
   /// 日历高度动画：0 = 收起（68），1 = 展开（292）。
   /// 单独用控制器而不是隐式动画，是因为「滚动顶到收起态再点展开」这一路里
@@ -198,9 +241,10 @@ class _DiaryPageState extends State<DiaryPage>
     _scroll.addListener(_maybeReleaseCalendarPin);
     LibraryStore.instance.addListener(_onLibraryChanged);
     _refreshMemories();
-    // 回到这一页时把上一次的滚动位置接上（切 tab 会重建整页，控件自己的
-    // offset 丢了）。等第一帧列表排完再跳，否则 maxScrollExtent 还是 0。
-    _restoreScrollPosition();
+    // 滚动位置在控制器创建时就已经接上了（见 [_savedOffset]），这里只补一步：
+    // 日历月份默认取「最新一篇日记所在月」，位置在中段时和列表对不上，
+    // 等第一帧排完按实际位置校准一次。
+    _syncMonthOnRestore();
   }
 
   @override
@@ -267,30 +311,26 @@ class _DiaryPageState extends State<DiaryPage>
 
   // ------------------------------------------------------------ 滚动联动
 
-  /// 日记列表滚到哪个月，日历就自动切到哪个月。
-  /// 参照线是滚动区视口的顶部，找最后一个已经滚到顶上的月份。
-  /// 从内存里取回上次的滚动位置。
+  /// 位置接回来之后，把日历月份对到列表真正停的那一段。
   ///
-  /// 切 tab 时 Modular 的 `RouterOutlet` 会把整个页面 State 拆掉重建
-  /// （见 [PageMemory] 的注释），所以位置只能自己记。等列表真正布局出
-  /// 可滚动范围再跳，否则 `maxScrollExtent` 还是 0，一跳就白跳。
-  void _restoreScrollPosition() {
-    final saved = PageMemory.readOffset(_scrollMemoryKey);
-    if (saved == null) return;
-    var attempts = 0;
-
-    void restore() {
+  /// 月份初始值取的是「最新一篇日记所在月」，滚在中段时两者对不上；等第一帧
+  /// 排完再按 render box 的实际位置算一次（[`_syncMonthFromScroll`]）。
+  void _syncMonthOnRestore() {
+    if (_savedOffset <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
-        if (attempts++ < 3) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => restore());
-        }
-        return;
+      // 懒加载列表首帧是按已建出来的那几条估总高度的，偶尔会把位置夹小一截；
+      // 只在真的对不上时补跳一次（正常情况 initialScrollOffset 已经摆好了，
+      // 这里一次都不会动，所以不会再闪）。
+      if (_scroll.hasClients && _scroll.position.maxScrollExtent > 0) {
+        final target = _savedOffset.clamp(
+          0.0,
+          _scroll.position.maxScrollExtent,
+        );
+        if ((_scroll.offset - target).abs() > 0.5) _scroll.jumpTo(target);
       }
-      _scroll.jumpTo(saved.clamp(0.0, _scroll.position.maxScrollExtent));
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => restore());
+      _syncMonthFromScroll();
+    });
   }
 
   /// 随时把位置记进内存。
@@ -387,11 +427,13 @@ class _DiaryPageState extends State<DiaryPage>
     if (month.year != _visibleMonth.value.year ||
         month.month != _visibleMonth.value.month) {
       _visibleMonth.value = month;
+      PageMemory.write(_monthMemoryKey, month);
     }
   }
 
   Future<void> _jumpToMonth(DateTime month) async {
     _visibleMonth.value = DateTime(month.year, month.month);
+    PageMemory.write(_monthMemoryKey, DateTime(month.year, month.month));
     final section = _sections
         .where(
           (item) =>
@@ -499,9 +541,23 @@ class _DiaryPageState extends State<DiaryPage>
 
   /// 点卡片先进查看页（只读），要改再在查看页点「编辑」。
   Future<void> _openDetail(DiaryEntry diary) async {
+    _precacheDiaryCover(diary);
     await context.pushNamed('/diaryDetail/${diary.id}');
     if (!mounted) return;
     setState(() {});
+  }
+
+  /// 点开这一篇之前，把它的大图先按详情页的尺寸解进内存。
+  ///
+  /// 详情页的单图按「内容宽度 × dpr」解码（见 `imageDecodeWidth`），转场只有
+  /// 300 ms 上下，等它自己解第一帧就掉了；先预热，目标页拿到的是已经解好、
+  /// 已经上传成纹理的图。
+  void _precacheDiaryCover(DiaryEntry diary) {
+    // 多图走九宫格，格子小、解码不贵，不值得预热。
+    if (diary.images.length != 1) return;
+    // 与详情页排版一致：内容宽度 = 屏宽 - 左右各 16，再夹到 760。
+    final width = min(MediaQuery.sizeOf(context).width - 32, 760.0);
+    precacheLocalImage(context, diary.images.first, width);
   }
 
   int get _earliestYear {
@@ -552,11 +608,16 @@ class _DiaryPageState extends State<DiaryPage>
           .toList();
       items.add(
         _MemoryItem(
+          kind: _MemoryKind.diaryAnniversary,
           tag: '$years 年前的今天',
           title: diary.displayTitle,
           meta: '${date.year} 年 ${date.month} 月 ${date.day} 日 · 日记',
           quote: diary.excerpt,
-          coverUrl: linked.isEmpty ? '' : linked.first.coverSource,
+          // 日记自己的配图最贴近「那一天」，比借关联番的封面更合适；
+          // 没配图才退回番剧封面，两样都没有就由卡片画日期牌。
+          coverUrl: diary.images.isNotEmpty
+              ? diary.images.first
+              : (linked.isEmpty ? '' : linked.first.coverSource),
           diaryDate: diary.date,
         ),
       );
@@ -571,6 +632,7 @@ class _DiaryPageState extends State<DiaryPage>
       if (days < _wantToWatchMemoryDays) continue;
       items.add(
         _MemoryItem(
+          kind: _MemoryKind.wantToWatch,
           tag: '等了 $days 天',
           title: entry.displayTitle,
           meta: '${added.year}.${added.month}.${added.day} 加入 · 想看',
@@ -599,6 +661,7 @@ class _DiaryPageState extends State<DiaryPage>
           today.year - (DateTime.tryParse(bubble.date)?.year ?? today.year);
       items.add(
         _MemoryItem(
+          kind: _MemoryKind.oldReview,
           tag: '$years 年前的简评',
           title: entry.displayTitle,
           meta: '${bubble.date} · 简评',
@@ -619,9 +682,115 @@ class _DiaryPageState extends State<DiaryPage>
       if (years <= 0) continue;
       items.add(
         _MemoryItem(
+          kind: _MemoryKind.finishAnniversary,
           tag: '$years 年前看完',
           title: entry.displayTitle,
           meta: '${date.year} 年 ${date.month} 月 ${date.day} 日 · 看过',
+          quote: entry.sortedReviews.isEmpty
+              ? ''
+              : entry.sortedReviews.first.text,
+          coverUrl: entry.coverSource,
+          entryKey: entry.key,
+        ),
+      );
+    }
+
+    // ⑤ 随机一篇往年日记：不限月日，日常也有一条不属于「等了 N 天」的内容。
+    // 种子用「年份 + 年内第几天」，同一天固定同一条、跨天自动换；不能用
+    // 实例的 _random，否则每次重建都换一篇，卡片会一直乱跳。
+    final oldDiaries = store.allDiaries
+        .where((diary) => diary.dateTime.year < today.year)
+        .toList();
+    if (oldDiaries.isNotEmpty) {
+      final dayOfYear = today.difference(DateTime(today.year)).inDays;
+      final seed = Random(today.year * 1000 + dayOfYear);
+      final diary = oldDiaries[seed.nextInt(oldDiaries.length)];
+      final date = diary.dateTime;
+      final linked = diary.linkedAnimeKeys
+          .map(store.animeByKey)
+          .whereType<AnimeEntry>()
+          .toList();
+      items.add(
+        _MemoryItem(
+          kind: _MemoryKind.randomDiary,
+          tag: '${today.year - date.year} 年前的日记',
+          title: diary.displayTitle,
+          meta: '${date.year} 年 ${date.month} 月 ${date.day} 日 · 日记',
+          quote: diary.excerpt,
+          coverUrl: diary.images.isNotEmpty
+              ? diary.images.first
+              : (linked.isEmpty ? '' : linked.first.coverSource),
+          diaryDate: diary.date,
+        ),
+      );
+    }
+
+    // ⑥ 开播周年：`airDate` 同月同日的老番。
+    // `2000-11-11` 是 Bangumi 给「未定档」的占位日期，不能当成真开播日。
+    for (final entry in store.allAnime) {
+      if (entry.airDate.isEmpty || entry.airDate == '2000-11-11') continue;
+      final date = DateTime.tryParse(entry.airDate);
+      if (date == null) continue;
+      if (date.month != today.month || date.day != today.day) continue;
+      final years = today.year - date.year;
+      if (years <= 0) continue;
+      items.add(
+        _MemoryItem(
+          kind: _MemoryKind.airAnniversary,
+          tag: '开播 $years 周年',
+          title: entry.displayTitle,
+          meta: '${date.year} 年 ${date.month} 月 ${date.day} 日 · 开播',
+          quote: '',
+          coverUrl: entry.coverSource,
+          entryKey: entry.key,
+        ),
+      );
+    }
+
+    // ⑦ 往年这一季在放送：`airDate` 与今天同一季（1-3 冬 / 4-6 春 / 7-9 夏 /
+    // 10-12 秋，跟时间表页同一套口径），但年份更早。
+    //
+    // ⑦⑧ 是专门用来稀释「等了 N 天」的：它们**不要求同月同日**，只要番剧是
+    // 往年同一季的，一年里有三个月都出得来，不像周年类那样一年只亮一天。
+    final season = getSeasonStringByMonth(today.month);
+    final seasonIndex = (today.month - 1) ~/ 3;
+    for (final entry in store.allAnime) {
+      if (entry.airDate.isEmpty || entry.airDate == '2000-11-11') continue;
+      final date = DateTime.tryParse(entry.airDate);
+      if (date == null) continue;
+      final years = today.year - date.year;
+      if (years <= 0) continue;
+      if ((date.month - 1) ~/ 3 != seasonIndex) continue;
+      items.add(
+        _MemoryItem(
+          kind: _MemoryKind.seasonAiring,
+          tag: '$years 年前的$season季在放送',
+          title: entry.displayTitle,
+          meta: '${date.year} 年 ${date.month} 月 · 开播',
+          quote: '',
+          coverUrl: entry.coverSource,
+          entryKey: entry.key,
+        ),
+      );
+    }
+
+    // ⑧ 往年这一季你在看：`startDate` 落在往年同一季。
+    // 用「开始看」的日期而不是看完 —— 跨年番很多是冬天开看、春天才看完。
+    for (final entry in store.allAnime) {
+      if (entry.startDate.isEmpty) continue;
+      // 还是「想看」的不算「你在看」，哪怕有残留的开始日期。
+      if (entry.status == AnimeStatus.wantToWatch) continue;
+      final date = DateTime.tryParse(entry.startDate);
+      if (date == null) continue;
+      final years = today.year - date.year;
+      if (years <= 0) continue;
+      if ((date.month - 1) ~/ 3 != seasonIndex) continue;
+      items.add(
+        _MemoryItem(
+          kind: _MemoryKind.seasonWatching,
+          tag: '$years 年前的$season季你在看',
+          title: entry.displayTitle,
+          meta: '${date.year} 年 ${date.month} 月 ${date.day} 日 · 开看',
           quote: entry.sortedReviews.isEmpty
               ? ''
               : entry.sortedReviews.first.text,
@@ -644,10 +813,14 @@ class _DiaryPageState extends State<DiaryPage>
     context.pushNamed('/animeDetail/', arguments: AnimeDetailArgs(key: key));
   }
 
-  /// 抽本轮要展示的 5 条回忆。
+  /// 抽本轮要展示的回忆（最多 [_memoryPerSession] 条）。
   ///
   /// 候选内容没变就沿用上一轮（包括当前看到第几条），只有日记 / 档案真的
   /// 变了才重新洗牌——否则每次 setState 都会换一套，看着像在乱跳。
+  ///
+  /// 取样**按来源分类保底**：每一类先占一个名额，再把剩下的名额随机补满。
+  /// 以前是整个池子一起 `shuffle`，「等了 N 天」按条目数能堆几十条，五张卡
+  /// 基本全是它，周年日记 / 旧简评根本抽不到。
   void _refreshMemories() {
     final all = _memoryItems();
     final signature = all
@@ -655,8 +828,64 @@ class _DiaryPageState extends State<DiaryPage>
         .join('\u0002');
     if (signature == _memorySignature && _memories.isNotEmpty) return;
     _memorySignature = signature;
-    final pool = List<_MemoryItem>.of(all)..shuffle(_random);
-    _memories = pool.take(_memoryPerSession).toList();
+
+    final byKind = <_MemoryKind, List<_MemoryItem>>{};
+    for (final item in all) {
+      byKind.putIfAbsent(item.kind, () => []).add(item);
+    }
+    final kinds = byKind.keys.toList()..shuffle(_random);
+
+    final picked = <_MemoryItem>[];
+    final rest = <_MemoryItem>[];
+    final seen = <String>{};
+    for (final kind in kinds) {
+      final list = List<_MemoryItem>.of(byKind[kind]!)..shuffle(_random);
+      if (picked.length >= _memoryPerSession) {
+        rest.addAll(list);
+        continue;
+      }
+      // 同一部番可能在「等了 N 天」和「开播周年」各出一条，同一篇日记也可能
+      // 同时命中「N 年前的今天」和「随机往年日记」——只留先到的那张。
+      _MemoryItem? chosen;
+      for (final item in list) {
+        if (seen.add(item.dedupeKey)) {
+          chosen = item;
+          break;
+        }
+      }
+      chosen ??= list.first;
+      picked.add(chosen);
+      for (final item in list) {
+        if (!identical(item, chosen)) rest.add(item);
+      }
+    }
+
+    rest.shuffle(_random);
+    // 补满剩余名额时也带上「同类最多 [_maxPerKind] 条」的限制：保底只保证每类
+    // 出现一次，剩下 3~5 个名额以前是整池乱补，「等了 N 天」一多又会占回去。
+    final perKind = <_MemoryKind, int>{};
+    for (final item in picked) {
+      perKind[item.kind] = (perKind[item.kind] ?? 0) + 1;
+    }
+    final overflow = <_MemoryItem>[];
+    for (final item in rest) {
+      if (picked.length >= _memoryPerSession) break;
+      final count = perKind[item.kind] ?? 0;
+      if (count >= _maxPerKind) {
+        overflow.add(item);
+        continue;
+      }
+      perKind[item.kind] = count + 1;
+      picked.add(item);
+    }
+    // 池子本身不够（比如库里只有一两年数据），再把限制放开凑满卡片数。
+    for (final item in overflow) {
+      if (picked.length >= _memoryPerSession) break;
+      picked.add(item);
+    }
+    picked.shuffle(_random);
+
+    _memories = picked;
     if (_memoryIndex >= _memories.length) _memoryIndex = 0;
     _restartMemoryTimer();
   }
@@ -715,6 +944,8 @@ class _DiaryPageState extends State<DiaryPage>
     // 顶栏高度交给 ScrollShrinkScaffold：展开 72，列表下滑时收到 56
     // （2026-12-05 用户要求，五个主 tab 页统一）。
     return ScrollShrinkScaffold(
+      // 位置接回来了，顶栏第一帧就该是收起态，不然会先亮一帧全高的栏。
+      initialScrollPixels: _savedOffset,
       title: _searching
           ? TextField(
               autofocus: true,
@@ -1147,8 +1378,36 @@ class _MemorySwipeState extends State<_MemorySwipe> {
   }
 }
 
+/// 回忆卡的来源。取样时按类保底，避免某一类把名额全占了。
+enum _MemoryKind {
+  /// ① 同月同日的旧日记。
+  diaryAnniversary,
+
+  /// ② 想看很久。
+  wantToWatch,
+
+  /// ③ 往年简评。
+  oldReview,
+
+  /// ④ 看完周年。
+  finishAnniversary,
+
+  /// ⑤ 随机一篇往年日记（不限月日）。
+  randomDiary,
+
+  /// ⑥ 开播周年。
+  airAnniversary,
+
+  /// ⑦ 往年同一季在放送的番（不限月日，全年三个月都有货）。
+  seasonAiring,
+
+  /// ⑧ 往年同一季开始看的番。
+  seasonWatching,
+}
+
 class _MemoryItem {
   const _MemoryItem({
+    required this.kind,
     required this.tag,
     required this.title,
     required this.meta,
@@ -1158,6 +1417,7 @@ class _MemoryItem {
     this.entryKey,
   });
 
+  final _MemoryKind kind;
   final String tag;
   final String title;
   final String meta;
@@ -1165,6 +1425,178 @@ class _MemoryItem {
   final String coverUrl;
   final String? diaryDate;
   final String? entryKey;
+
+  /// 去重用：同一部番 / 同一篇日记只让一张卡出现。
+  String get dedupeKey => diaryDate ?? entryKey ?? title;
+}
+
+/// 日记类回忆没有配图时的占位：一页「日历牌」。
+///
+/// 只画 月 / 日 / 年 三行，日号最大，和左列 3:4 的槽位刚好贴合。
+/// 以前这里是一颗 `movie_outlined`，可它说的是番剧，放在日记卡上答非所问。
+class _DiaryDatePlate extends StatelessWidget {
+  const _DiaryDatePlate({required this.date, required this.accent});
+
+  final String date;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final parsed = DateTime.tryParse(date);
+    if (parsed == null) {
+      // 日期坏了也不抛错，退回一个中性的本子图标。
+      return ColoredBox(
+        color: theme.colorScheme.surfaceContainerHighest,
+        child: Center(
+          child: Icon(
+            Icons.menu_book_outlined,
+            size: 24,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return ColoredBox(
+      color: accent.withValues(alpha: 0.10),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '${parsed.month} 月',
+            style: theme.textTheme.bodySmall?.copyWith(color: accent),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${parsed.day}',
+              style: theme.textTheme.displaySmall?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w700,
+                height: 1.05,
+              ),
+            ),
+          ),
+          Text(
+            '${parsed.year}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: accent.withValues(alpha: 0.72),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 回忆卡的引言区：「那年你写下：」+ 正文。
+///
+/// 卡片高度是定死的（窄屏 210、安卓按屏高百分比），而字体会随系统字号放大，
+/// 原来写死 4 行会在矮卡上直接把卡片撑破（`BOTTOM OVERFLOWED BY 54 PIXELS`）。
+/// 所以这里按**真实剩余高度**算能放几行：
+///
+/// * 上限 [_maxLines] 行（规范：引言最多 4 行）；
+/// * 高度不够先收行数；连「标签 + 2 行」都放不下就丢掉标签，把高度全给正文；
+/// * 连 1 行都放不下才整块不显示。
+class _MemoryQuote extends StatelessWidget {
+  const _MemoryQuote({
+    required this.text,
+    required this.labelColor,
+    required this.textColor,
+  });
+
+  final String text;
+  final Color labelColor;
+  final Color textColor;
+
+  /// 引言最多显示几行 —— 再长也只到 [TextOverflow.ellipsis]。
+  static const int _maxLines = 4;
+
+  /// 标签与正文之间的间距。
+  static const double _labelGap = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.trim().isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final labelStyle =
+        (theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(
+          color: labelColor,
+        );
+    final textStyle =
+        (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
+          color: textColor,
+          height: 1.5,
+        );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 320.0;
+        final height = constraints.maxHeight;
+        // 理论上这里总是有界（父级是 Expanded），留个兜底防 intrinsic 查询。
+        if (!height.isFinite) return _body(textStyle, _maxLines);
+
+        final labelHeight = _lineHeight('那年你写下：', labelStyle, scaler, width);
+        final lineHeight = _lineHeight('国', textStyle, scaler, width);
+        if (lineHeight <= 0) return const SizedBox.shrink();
+
+        // 有标签时正文还能放几行。
+        final withLabel = ((height - labelHeight - _labelGap) / lineHeight)
+            .floor();
+        if (withLabel >= 2) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '那年你写下：',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
+              ),
+              const SizedBox(height: _labelGap),
+              _body(textStyle, withLabel.clamp(1, _maxLines)),
+            ],
+          );
+        }
+
+        // 标签挤掉正文一大截时不要那行标签，把高度全留给正文。
+        final bare = (height / lineHeight).floor();
+        if (bare < 1) return const SizedBox.shrink();
+        return _body(textStyle, bare.clamp(1, _maxLines));
+      },
+    );
+  }
+
+  Widget _body(TextStyle style, int lines) {
+    return Text(
+      text,
+      maxLines: lines,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+
+  /// 量一行文字的实际高度。用 [TextPainter] 而不是 `fontSize × height`，
+  /// 才能把系统字号缩放（[MediaQuery.textScalerOf]）和字体真实行高算进去。
+  static double _lineHeight(
+    String sample,
+    TextStyle style,
+    TextScaler scaler,
+    double maxWidth,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: sample, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout(maxWidth: maxWidth);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
 }
 
 /// 放大的回忆卡：一次一条，7 秒自动翻，底部一排小圆点。
@@ -1223,6 +1655,20 @@ class _MemoryCard extends StatelessWidget {
 
     final item = items[index];
     final hasCover = item.coverUrl.trim().isNotEmpty;
+    // 左列封面：有图就用图；日记类（①⑤）没图时画一张日期牌，比一颗电影
+    // 图标更能说明这是哪一天；番剧类（②③④⑥）没封面仍用电影图标。
+    final Widget cover = hasCover
+        ? EntryCover(url: item.coverUrl)
+        : item.diaryDate != null
+        ? _DiaryDatePlate(date: item.diaryDate!, accent: accent)
+        : ColoredBox(
+            color: colors.surfaceContainerHighest,
+            child: Icon(
+              Icons.movie_outlined,
+              size: 24,
+              color: colors.onSurfaceVariant,
+            ),
+          );
     return Material(
       color: colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(10),
@@ -1262,16 +1708,7 @@ class _MemoryCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                     child: AspectRatio(
                       aspectRatio: 3 / 4,
-                      child: hasCover
-                          ? EntryCover(url: item.coverUrl)
-                          : ColoredBox(
-                              color: colors.surfaceContainerHighest,
-                              child: Icon(
-                                Icons.movie_outlined,
-                                size: 24,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
+                      child: cover,
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -1290,6 +1727,10 @@ class _MemoryCard extends StatelessWidget {
                           ),
                           child: Text(
                             item.tag,
+                            // 胶囊宽度跟着右列走，标签再长也只占一行（⑦⑧ 这类
+                            // 「3 年前的秋季你在看」比以前的标签长）。
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelLarge?.copyWith(
                               color: colors.onSecondaryContainer,
                               fontWeight: FontWeight.w700,
@@ -1316,25 +1757,16 @@ class _MemoryCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        if (item.quote.trim().isNotEmpty) ...[
-                          Text(
-                            '那年你写下：',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: accent,
-                            ),
+                        // 引言吃掉页眉与圆点之间的全部空间：卡高是定死的、
+                        // 字体还会随系统字号放大，写死行数会撑破卡片，交给
+                        // [_MemoryQuote] 按真实剩余高度算。
+                        Expanded(
+                          child: _MemoryQuote(
+                            text: item.quote,
+                            labelColor: accent,
+                            textColor: titleColor,
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.quote,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: titleColor,
-                              height: 1.5,
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
+                        ),
                         // 页码换成小圆点：一排点就能看出总共几条、看到第几条。
                         // 外层 Positioned.fill 已给出有界高度，Spacer 安全。
                         SizedBox(

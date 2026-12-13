@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/card/network_img_layer.dart';
 import 'package:acg_diary/services/library/library_cover_cache.dart';
+import 'package:acg_diary/utils/image_decode.dart';
 
 /// 番剧封面。
 ///
@@ -59,6 +60,9 @@ class EntryCover extends StatelessWidget {
             width: width,
             height: height,
             fit: fit,
+            // 本地封面同样按显示宽度解码：一张 1200×1600 的图在 106 宽的格子里
+            // 也按原图解，白占 7 MB 内存（列表里可能有几十张）。
+            cacheWidth: imageDecodeWidth(context, width),
             errorBuilder: (context, error, stack) =>
                 _placeholder(icon: Icons.broken_image_outlined),
           );

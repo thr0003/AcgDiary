@@ -445,6 +445,9 @@ class _TierRow extends StatelessWidget {
           // 行内不再放三点按钮，档位操作（重命名 / 改颜色 / 插入 / 删除）
           // 统一由点这块表头展开，省下的横向空间全给封面列表。
           KazumiMenuButton(
+            // 锚点是 120 高的整行色块，属规范里的「超高锚点」例外：保留顶边
+            // 展开，否则菜单会从整行底部弹出、离点击位置一百多像素。
+            alignmentOffset: Offset.zero,
             style: const MenuStyle(alignment: AlignmentDirectional.topStart),
             menuChildren: [
               KazumiMenuItem(label: '重命名', onPressed: onRename),

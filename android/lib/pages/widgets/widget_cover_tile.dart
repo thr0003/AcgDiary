@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'package:acg_diary/bean/card/network_img_layer.dart';
+import 'package:acg_diary/utils/image_decode.dart';
 
 /// 盘点里的封面：优先读私有目录副本，读不到再回网络，都没有就显示占位。
 ///
@@ -25,11 +26,15 @@ class WidgetCoverTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (path.trim().isNotEmpty && File(path).existsSync()) {
-      return Image.file(
-        File(path),
-        fit: fit,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (context, _, _) => _networkOrPlaceholder(context),
+      return LayoutBuilder(
+        // 卡片里的封面格子只有一百出头，按原图分辨率解码纯属浪费。
+        builder: (context, box) => Image.file(
+          File(path),
+          fit: fit,
+          filterQuality: FilterQuality.medium,
+          cacheWidth: imageDecodeWidth(context, box.maxWidth),
+          errorBuilder: (context, _, _) => _networkOrPlaceholder(context),
+        ),
       );
     }
     return _networkOrPlaceholder(context);

@@ -571,7 +571,10 @@ class _TagFilterButton extends StatelessWidget {
     final colors = theme.colorScheme;
     final active = selected.isNotEmpty;
     return MenuAnchor(
-      alignmentOffset: const Offset(0, 6),
+      // 与全站菜单同一套：面板顶边落在按钮底边下方 4（bottomStart）。
+      // 下方空间不足时 MenuAnchor 会自己翻到按钮上方，不用额外处理。
+      style: const MenuStyle(alignment: AlignmentDirectional.bottomStart),
+      alignmentOffset: const Offset(0, 4),
       menuChildren: [
         SizedBox(
           width: 280,
@@ -917,7 +920,10 @@ class _ToolMenu<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return MenuAnchor(
-      alignmentOffset: const Offset(0, 6),
+      // 与全站菜单同一套：面板顶边落在按钮底边下方 4（bottomStart）。
+      // 下方空间不足时 MenuAnchor 会自己翻到按钮上方，不用额外处理。
+      style: const MenuStyle(alignment: AlignmentDirectional.bottomStart),
+      alignmentOffset: const Offset(0, 4),
       menuChildren: [
         for (final value in values)
           MenuItemButton(

@@ -9,6 +9,7 @@ import 'package:saver_gallery/saver_gallery.dart';
 
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/utils/device.dart';
+import 'package:acg_diary/utils/image_decode.dart';
 
 /// 日记图片的网格与全屏查看（查看页 / 编辑页共用）。
 ///
@@ -53,28 +54,32 @@ class DiaryImageGrid extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 420),
           // 用 Center 给图片松约束：Image 会按自身比例缩到约束内（不裁剪、不留边），
           // 若这里是紧宽度，RenderImage 只能撑满宽度再用 contain 补边。
-          child: Center(
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: () => DiaryImageViewer.open(
-                  context,
-                  paths: paths,
-                  initialIndex: 0,
-                  title: title,
-                ),
-                child: Image.file(
-                  File(paths.first),
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    width: 160,
-                    height: 160,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+          child: LayoutBuilder(
+            builder: (context, box) => Center(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => DiaryImageViewer.open(
+                    context,
+                    paths: paths,
+                    initialIndex: 0,
+                    title: title,
+                  ),
+                  child: Image.file(
+                    File(paths.first),
+                    fit: BoxFit.contain,
+                    // 再大也就到容器宽度，按原图分辨率解码纯浪费内存。
+                    cacheWidth: imageDecodeWidth(context, box.maxWidth),
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      width: 160,
+                      height: 160,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
@@ -221,14 +226,18 @@ class DiaryImageTile extends StatelessWidget {
             type: MaterialType.transparency,
             child: InkWell(
               onTap: onTap,
-              child: Image.file(
-                File(path),
-                fit: fit,
-                errorBuilder: (context, error, stackTrace) => ColoredBox(
-                  color: colors.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: colors.onSurfaceVariant,
+              child: LayoutBuilder(
+                // 格子只有一百出头，按原图解码等于白烧内存和一次解码时间。
+                builder: (context, box) => Image.file(
+                  File(path),
+                  fit: fit,
+                  cacheWidth: imageDecodeWidth(context, box.maxWidth),
+                  errorBuilder: (context, error, stackTrace) => ColoredBox(
+                    color: colors.surfaceContainerHighest,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

@@ -59,97 +59,103 @@ class HeaderBlurBackground extends StatelessWidget {
 
         final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
 
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ShaderMask(
-                shaderCallback: (bounds) {
-                  return LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: const [
-                      Colors.white,
-                      Colors.transparent,
-                    ],
-                    stops: [fadeStart, 1],
-                  ).createShader(bounds);
-                },
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: RepaintBoundary(
-                    child: Transform.scale(
-                      scale: 1 / _downsample,
-                      alignment: Alignment.topCenter,
-                      filterQuality: FilterQuality.low,
-                      child: SizedBox(
-                        width: rasterWidth,
-                        height: rasterHeight,
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(
-                            sigmaX: _blurSigma * _downsample,
-                            sigmaY: _blurSigma * _downsample,
-                          ),
-                          child: NetworkImgLayer(
-                            src: imageUrl,
-                            width: rasterWidth,
-                            height: rasterHeight,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            filterQuality: FilterQuality.low,
-                            color: Colors.white.withValues(alpha: opacity),
-                            colorBlendMode: BlendMode.modulate,
+        // 模糊 + ShaderMask（一次全屏 saveLayer）本身很贵，但内容成型之后
+        // 就不会再变：外面包一层 RepaintBoundary，转场平移、滚动只是搬一张
+        // 已经栅格化的图层，不用每帧重做全屏模糊。进详情页第一帧卡的主因
+        // 之一（2026-12-08）。
+        return RepaintBoundary(
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ShaderMask(
+                  shaderCallback: (bounds) {
+                    return LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: const [
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [fadeStart, 1],
+                    ).createShader(bounds);
+                  },
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: RepaintBoundary(
+                      child: Transform.scale(
+                        scale: 1 / _downsample,
+                        alignment: Alignment.topCenter,
+                        filterQuality: FilterQuality.low,
+                        child: SizedBox(
+                          width: rasterWidth,
+                          height: rasterHeight,
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: _blurSigma * _downsample,
+                              sigmaY: _blurSigma * _downsample,
+                            ),
+                            child: NetworkImgLayer(
+                              src: imageUrl,
+                              width: rasterWidth,
+                              height: rasterHeight,
+                              fadeInDuration: Duration.zero,
+                              fadeOutDuration: Duration.zero,
+                              filterQuality: FilterQuality.low,
+                              color: Colors.white.withValues(alpha: opacity),
+                              colorBlendMode: BlendMode.modulate,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (topScrimHeight > 0)
+                if (topScrimHeight > 0)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: topScrimHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            backgroundColor.withValues(alpha: topScrimOpacity),
+                            backgroundColor.withValues(
+                              alpha: topScrimOpacity * 0.45,
+                            ),
+                            backgroundColor.withValues(alpha: 0),
+                          ],
+                          stops: const [0, 0.6, 1],
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: 0,
-                  height: topScrimHeight,
+                  bottom: 0,
+                  height: bottomFeatherHeight,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          backgroundColor.withValues(alpha: topScrimOpacity),
-                          backgroundColor.withValues(
-                            alpha: topScrimOpacity * 0.45,
-                          ),
                           backgroundColor.withValues(alpha: 0),
+                          backgroundColor.withValues(alpha: 0.55),
+                          backgroundColor,
                         ],
-                        stops: const [0, 0.6, 1],
+                        stops: const [0, 0.72, 1],
                       ),
                     ),
                   ),
                 ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: bottomFeatherHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        backgroundColor.withValues(alpha: 0),
-                        backgroundColor.withValues(alpha: 0.55),
-                        backgroundColor,
-                      ],
-                      stops: const [0, 0.72, 1],
-                    ),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

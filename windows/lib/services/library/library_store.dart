@@ -256,6 +256,22 @@ class LibraryStore extends ChangeNotifier {
       case AnimeSort.recentlyModified:
         primary = a.statusUpdatedAt.compareTo(b.statusUpdatedAt);
         if (!ascending) primary = -primary;
+      case AnimeSort.rating:
+        // 评分用「个人评分」（-1 = 没评分）。没评分的永远排在最后，
+        // **不跟着升降序翻** —— 让它跟着翻的话，升序会把一堆「未评分」
+        // 顶到最前面，等于把排序结果吃掉。
+        final aRated = a.personalRating >= 0;
+        final bRated = b.personalRating >= 0;
+        if (!aRated && !bRated) {
+          primary = 0;
+        } else if (!aRated) {
+          primary = 1;
+        } else if (!bRated) {
+          primary = -1;
+        } else {
+          primary = a.personalRating.compareTo(b.personalRating);
+          if (!ascending) primary = -primary;
+        }
       case AnimeSort.airDate:
         primary = _compareDateString(a.airDate, b.airDate, ascending);
       case AnimeSort.startDate:
@@ -402,14 +418,14 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 重新映射到另一个 Bangumi 条目：只换客观信息，`key` 与我的记录都不动。
+  /// 用 Bangumi 的最新客观信息覆盖这条档案：`key` 与我的记录都不动。
   ///
-  /// 计划表、日记、备份都按 `key` 引用档案，所以 key 保持不变；
-  /// `bangumiId` 换成新的，客观字段整体覆盖，本地封面副本清掉改回网络地址。
+  /// 计划表、日记、备份都按 `key` 引用档案，所以 key 保持不变；客观字段整体覆盖，
+  /// 本地封面副本清掉改回网络地址。
   ///
-  /// 选中的就是当前这条（[BangumiItem.id] 与档案的 `bangumiId` 相同）时，
-  /// 按「重新拉取客观信息」处理：空值不覆盖已有内容，本地封面副本也保留 ——
-  /// 用来修导入时只带了名字、封面 / 简介全空的空壳档案。
+  /// 传入条目就是当前这条（[BangumiItem.id] 与 `bangumiId` 相同）时按「刷新」处理：
+  /// 空值不覆盖已有内容，本地封面副本也保留 —— 用来修导入时只带了名字、封面 / 简介全空的空壳档案。
+  /// 换绑（不同 ID）分支仅在实现层保留，界面入口已于 2026-12-06 并入「刷新信息」。
   Future<AnimeEntry?> remapAnime(String key, BangumiItem item) async {
     final entry = _anime[key];
     if (entry == null) return null;

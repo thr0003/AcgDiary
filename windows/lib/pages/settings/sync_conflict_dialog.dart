@@ -30,9 +30,23 @@ class SyncConflictDialog {
             ),
             const SizedBox(height: 4),
             Text('本地：${conflict.localCount} 条（有未上传的改动）'),
+            if (conflict.hasDetail) ...[
+              const SizedBox(height: 6),
+              Text(
+                conflict.hasBaseline
+                    ? '本机有 ${conflict.localChanges} 处改动还没上传，'
+                          '云端有 ${conflict.remoteChanges} 处改动'
+                          '${conflict.clashCount > 0 ? '（其中 ${conflict.clashCount} 处改在同一字段）' : ''}'
+                    : '两边逐条比对出 ${conflict.diffCount} 处不同'
+                          '（本机还没有同步基线，只能对比现值）',
+              ),
+            ],
             const SizedBox(height: 12),
             Text(
-              '选哪边为准，另一边的改动会被覆盖。',
+              conflict.hasDetail
+                  ? '选哪边为准，另一边的改动会被覆盖。'
+                      '本机没上传的改动清单见「设置 → 存储与日志 → 同步冲突记录」。'
+                  : '选哪边为准，另一边的改动会被覆盖。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

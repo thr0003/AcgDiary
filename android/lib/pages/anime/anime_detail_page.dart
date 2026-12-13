@@ -6,6 +6,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 import 'package:acg_diary/bean/dialog/dialog_helper.dart';
 import 'package:acg_diary/bean/card/bangumi_info_card.dart';
+import 'package:acg_diary/bean/widget/entry_cover.dart';
 import 'package:acg_diary/bean/widget/header_blur_background.dart';
 import 'package:acg_diary/bean/widget/kazumi_menu.dart';
 import 'package:acg_diary/bean/widget/tonal_card.dart';
@@ -15,7 +16,6 @@ import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
-import 'package:acg_diary/pages/anime/anime_pick_dialog.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
 import 'package:acg_diary/pages/plan/add_to_plan_dialog.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
@@ -60,8 +60,8 @@ class _ReviewDraft {
 
   /// 是否处于输入态。
   ///
-  /// 气泡平时是**只读文本**，只有点右上角三点的「修改」、或者刚点加号新增
-  /// 时才切成输入框并聚焦 —— 入口只有这两个，点气泡本身不进入编辑。
+  /// 气泡平时是**只读文本**，只有点右上角三点的「修改」、或者刚点「添加简评」
+  /// 新增时才切成输入框并聚焦 —— 入口只有这两个，点气泡本身不进入编辑。
   /// 一失焦（点别处、点另一条气泡）就自动退回只读态。
   final ValueNotifier<bool> editing = ValueNotifier(false);
 
@@ -113,7 +113,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   /// 正在写库：防重入，并让自己的 notifyListeners 不再触发 reload。
   bool _saving = false;
   bool _commitQueued = false;
-  bool _remapping = false;
   bool _refreshingInfo = false;
   bool _reviewsExpanded = false;
 
@@ -824,106 +823,15 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     await context.pushNamed('/info/', arguments: _toBangumiItem(entry));
   }
 
-  /// 重新映射：把这条档案绑到另一个 Bangumi 条目。
+  /// 刷新信息：按当前 `bangumiId` 重新从网络拉一次详情，覆盖客观字段。
   ///
-  /// 只替换客观字段，`key` 与「我的记录」都不动 —— 计划表、日记、备份
-  /// 全都按 key 引用，改 key 等于把那些引用全断开。
-  ///
-  /// 选中的就是当前这条自己时，等同于「重新拉取客观信息」：用来修
-  /// 封面空白、简介 / 日期缺失的空壳档案（典型是导入时只带了名字）。
-  Future<void> _remapAnime() async {
-    final entry = _entry;
-    if (entry == null || _remapping) return;
-    final pick = await showAnimePickDialog(
-      context,
-      title: '重新映射到番剧',
-      currentId: entry.bangumiId > 0 ? entry.bangumiId : null,
-      isAdded: (id) {
-        final exist = LibraryStore.instance.animeByBangumiId(id);
-        return exist != null && exist.key != entry.key;
-      },
-    );
-    if (pick == null || !mounted) return;
-    final item = pick.anime;
-    final sameTarget = item.id == entry.bangumiId;
-    final duplicate = LibraryStore.instance.animeByBangumiId(item.id);
-    if (duplicate != null && duplicate.key != entry.key) {
-      KazumiDialog.showToast(message: '《${duplicate.displayTitle}》已经在库里了');
-      return;
-    }
-
-    setState(() => _remapping = true);
-    // 搜索结果是精简条目，拉一次详情再写，避免简介 / 标签被清空。
-    var detail = item;
-    var fetchedOk = false;
-    final fetched = await BangumiApi.getBangumiInfoByID(item.id);
-    if (fetched != null) {
-      detail = fetched;
-      fetchedOk = true;
-    }
-    if (!mounted) return;
-    final newName = detail.nameCn.trim().isEmpty ? detail.name : detail.nameCn;
-    final newCover = detail.images['large'] ?? detail.images['common'] ?? '';
-    if (sameTarget && newCover.trim().isEmpty && entry.coverSource.isEmpty) {
-      setState(() => _remapping = false);
-      KazumiDialog.showToast(message: '没拉到封面，请检查网络后重试');
-      return;
-    }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(sameTarget ? '重新获取客观信息？' : '重新映射到番剧？'),
-        content: Text(
-          sameTarget
-              ? '「${entry.displayTitle}」的封面、简介、放送日期、评分、客观标签'
-                    '会从 Bangumi 重新拉取并覆盖当前为空/旧的值。\n\n'
-                    '状态、个人评分、日期、主观标签、简评都保留。'
-              : '「${entry.displayTitle}」→「$newName」\n\n'
-                    '客观信息（封面、简介、放送日期、评分、客观标签）会换成新的；'
-                    '状态、个人评分、日期、主观标签、简评都保留。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(sameTarget ? '重新获取' : '重新映射'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) {
-      setState(() => _remapping = false);
-      return;
-    }
-    final saved = await LibraryStore.instance.remapAnime(entry.key, detail);
-    if (!mounted) return;
-    setState(() => _remapping = false);
-    if (saved == null) {
-      KazumiDialog.showToast(message: '映射失败，这条档案已经不在了');
-      return;
-    }
-    if (!fetchedOk) {
-      KazumiDialog.showToast(message: '详情没拉全，已按搜索结果更新');
-      return;
-    }
-    KazumiDialog.showToast(
-      message: sameTarget ? '重新获取成功' : '已重新映射到《$newName》',
-    );
-  }
-
-  /// 重新获取：不选番，直接用当前 `bangumiId` 拉一次详情覆盖客观信息。
-  ///
-  /// 走 `remapAnime` 的同 ID 分支，空值不覆盖旧值、本地封面保留。
+  /// 只动客观信息（封面 / 简介 / 放送日期 / 评分 / 客观标签）；
+  /// 状态、个人评分、日期、主观标签、简评都保留，空值不覆盖旧值。
   Future<void> _refreshInfo() async {
     final entry = _entry;
     if (entry == null || _refreshingInfo) return;
     if (entry.bangumiId <= 0) {
-      KazumiDialog.showToast(
-        message: '这条没有 Bangumi ID，先用「重新映射到番剧」绑一部',
-      );
+      KazumiDialog.showToast(message: '这条没有 Bangumi ID，无法刷新');
       return;
     }
     setState(() => _refreshingInfo = true);
@@ -941,7 +849,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       KazumiDialog.showToast(message: '更新失败，这条档案已经不在了');
       return;
     }
-    KazumiDialog.showToast(message: '重新获取成功');
+    KazumiDialog.showToast(message: '已刷新');
   }
 
   BangumiItem _toBangumiItem(AnimeEntry entry) {
@@ -983,6 +891,173 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     );
   }
 
+  /// 三点菜单：竖屏顶栏和横屏 AppBar 共用同一份。
+  Widget _moreButton(AnimeEntry entry) {
+    return KazumiMoreButton(
+      tooltip: '更多操作',
+      // AppBar 的 actions 槽位高 48，热区跟着放到 48。
+      size: 48,
+      menuChildren: [
+        KazumiMenuItem(
+          label: '跳转到详情页',
+          leadingIcon: const Icon(Icons.open_in_new_rounded, size: 18),
+          onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
+        ),
+        KazumiMenuItem(
+          label: '刷新信息',
+          leadingIcon: const Icon(Icons.refresh, size: 18),
+          onPressed: _refreshInfo,
+        ),
+        KazumiMenuItem(
+          label: '添加到计划',
+          leadingIcon: const Icon(Icons.playlist_add_rounded, size: 18),
+          onPressed: () => showAddToPlanDialog(context, entry.key),
+        ),
+        const KazumiMenuDivider(),
+        KazumiMenuItem(
+          label: '删除这条档案',
+          leadingIcon: const Icon(Icons.delete_outline, size: 18),
+          destructive: true,
+          onPressed: _delete,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRightPane(AnimeEntry entry) {
+    return _RightPane(
+      entry: entry,
+      status: _status,
+      startDate: _startDate,
+      finishDate: _finishDate,
+      startApproxLabel: _approxYear > 0
+          ? AnimeEntry.approxLabelFor(
+              _approxYear,
+              _approxMonth,
+              _approxDay,
+            )
+          : null,
+      finishApproxLabel: _finishApproxYear > 0
+          ? AnimeEntry.approxLabelFor(
+              _finishApproxYear,
+              _finishApproxMonth,
+              _finishApproxDay,
+            )
+          : null,
+      ratingController: _rating,
+      onRatingChanged: (_) => _markTyping(),
+      ratingFocus: _ratingFocus,
+      personalTags: _personalTags,
+      onAddTag: _addPersonalTag,
+      onRemoveTag: _removePersonalTag,
+      onStatus: (status) {
+        setState(() {
+          _status = status;
+          final dates = autoFillDatesOnStatusChange(
+            startDate: _startDate,
+            finishDate: _finishDate,
+            startApprox: _approxYear > 0,
+            finishApprox: _finishApproxYear > 0,
+            next: status,
+          );
+          _startDate = dates.startDate;
+          _finishDate = dates.finishDate;
+        });
+        _persist();
+      },
+      onPickStart: () => _pickDate(start: true),
+      onPickFinish: () => _pickDate(start: false),
+      onClearStart: _clearStartDate,
+      onClearFinish: _clearFinishDate,
+      reviews: _reviews,
+      reviewsExpanded: _reviewsExpanded,
+      onToggleExpanded: () =>
+          setState(() => _reviewsExpanded = !_reviewsExpanded),
+      onAddReview: _addReview,
+      onDeleteReview: _deleteReview,
+      onEditReview: _markTyping,
+      pendingDeletion: _pendingDeletion,
+      onUndoDelete: _undoDelete,
+      diaries: LibraryStore.instance.diariesOf(entry.key),
+      onAddDiary: _addDiary,
+    );
+  }
+
+  /// 横屏：左侧封面信息栏 + 右侧「我的记录」。
+  ///
+  /// 竖屏那套展开卡连顶栏是 368 高，横屏可用高只有 330 上下，进页面就
+  /// 只看到一张封面，「我的记录」整块落在屏外。横屏改用桌面版那套
+  /// 左右两栏，两栏各滚各的。
+  Widget _buildLandscape(BuildContext context, AnimeEntry entry) {
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: Text(
+          entry.displayTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [_moreButton(entry)],
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: HeaderBlurBackground(
+                imageUrl: entry.coverUrl,
+                opacity: 0.32,
+                fadeStart: 0.6,
+                bottomFeatherHeight: 72,
+                topScrimHeight:
+                    MediaQuery.paddingOf(context).top + kToolbarHeight,
+              ),
+            ),
+          ),
+          Positioned.fill(
+            // AppBar 铺在内容上（extendBodyBehindAppBar），给它让出状态栏 + 56。
+            child: Padding(
+              padding: EdgeInsets.only(
+                top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              ),
+              child: SafeArea(
+                top: false,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // 左栏宽度跟着可用高度走：横屏只有 300 上下，写死 340 会让
+                    // 封面算出 460 高，把整栏顶出屏幕。
+                    final sideWidth =
+                        (constraints.maxHeight * 0.62).clamp(180.0, 320.0);
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: sideWidth,
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 8, 24),
+                            child: _LeftPane(entry: entry),
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 16, 32),
+                            child: _buildRightPane(entry),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final entry = _entry;
@@ -991,6 +1066,11 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
         appBar: const SysAppBar(title: Text('番剧详情')),
         body: const Center(child: Text('这条档案已经不在了')),
       );
+    }
+    final size = MediaQuery.sizeOf(context);
+    // 横屏宽屏走两栏；平板竖屏（宽 < 高）仍按竖屏排。
+    if (size.width >= 700 && size.width > size.height) {
+      return _buildLandscape(context, entry);
     }
     return Scaffold(
       body: Stack(
@@ -1030,48 +1110,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                     onPressed: () => context.maybePop(),
                     icon: const Icon(Icons.arrow_back),
                   ),
-                  actions: [
-                    KazumiMoreButton(
-                      tooltip: '更多操作',
-                      // AppBar 的 actions 槽位高 48，热区跟着放到 48。
-                      size: 48,
-                      menuChildren: [
-                        KazumiMenuItem(
-                          label: '跳转到 Bangumi 详情页',
-                          leadingIcon: const Icon(
-                            Icons.open_in_new_rounded,
-                            size: 18,
-                          ),
-                          onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
-                        ),
-                        KazumiMenuItem(
-                          label: '重新映射到番剧',
-                          leadingIcon: const Icon(Icons.sync_alt, size: 18),
-                          onPressed: _remapAnime,
-                        ),
-                        KazumiMenuItem(
-                          label: '重新获取番剧信息',
-                          leadingIcon: const Icon(Icons.refresh, size: 18),
-                          onPressed: _refreshInfo,
-                        ),
-                        KazumiMenuItem(
-                          label: '添加到计划',
-                          leadingIcon: const Icon(
-                            Icons.playlist_add_rounded,
-                            size: 18,
-                          ),
-                          onPressed: () => showAddToPlanDialog(context, entry.key),
-                        ),
-                        const KazumiMenuDivider(),
-                        KazumiMenuItem(
-                          label: '删除这条档案',
-                          leadingIcon: const Icon(Icons.delete_outline, size: 18),
-                          destructive: true,
-                          onPressed: _delete,
-                        ),
-                      ],
-                    ),
-                  ],
+                  actions: [_moreButton(entry)],
                   flexibleSpace: FlexibleSpaceBar(
                     collapseMode: CollapseMode.pin,
                     background: SafeArea(
@@ -1097,74 +1136,194 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
                   ),
                 ),
               ],
-              body: LayoutBuilder(
-                builder: (context, constraints) {
-                  final right = _RightPane(
-                    entry: entry,
-                    status: _status,
-                    startDate: _startDate,
-                    finishDate: _finishDate,
-                    startApproxLabel: _approxYear > 0
-                        ? AnimeEntry.approxLabelFor(
-                            _approxYear,
-                            _approxMonth,
-                            _approxDay,
-                          )
-                        : null,
-                    finishApproxLabel: _finishApproxYear > 0
-                        ? AnimeEntry.approxLabelFor(
-                            _finishApproxYear,
-                            _finishApproxMonth,
-                            _finishApproxDay,
-                          )
-                        : null,
-                    ratingController: _rating,
-                    onRatingChanged: (_) => _markTyping(),
-                    ratingFocus: _ratingFocus,
-                    personalTags: _personalTags,
-                    onAddTag: _addPersonalTag,
-                    onRemoveTag: _removePersonalTag,
-                    onStatus: (status) {
-                      setState(() {
-                        _status = status;
-                        final dates = autoFillDatesOnStatusChange(
-                          startDate: _startDate,
-                          finishDate: _finishDate,
-                          startApprox: _approxYear > 0,
-                          finishApprox: _finishApproxYear > 0,
-                          next: status,
-                        );
-                        _startDate = dates.startDate;
-                        _finishDate = dates.finishDate;
-                      });
-                      _persist();
-                    },
-                    onPickStart: () => _pickDate(start: true),
-                    onPickFinish: () => _pickDate(start: false),
-                    onClearStart: _clearStartDate,
-                    onClearFinish: _clearFinishDate,
-                    reviews: _reviews,
-                    reviewsExpanded: _reviewsExpanded,
-                    onToggleExpanded: () =>
-                        setState(() => _reviewsExpanded = !_reviewsExpanded),
-                    onAddReview: _addReview,
-                    onDeleteReview: _deleteReview,
-                    onEditReview: _markTyping,
-                    pendingDeletion: _pendingDeletion,
-                    onUndoDelete: _undoDelete,
-                    diaries: LibraryStore.instance.diariesOf(entry.key),
-                    onAddDiary: _addDiary,
-                  );
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [right],
-                  );
-                },
+              body: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                children: [_buildRightPane(entry)],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 横屏左栏：封面 + 标题 + 关键数据 + 标签 + 简介，和桌面版的左栏同一套。
+class _LeftPane extends StatelessWidget {
+  const _LeftPane({required this.entry});
+
+  final AnimeEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: AspectRatio(
+            aspectRatio: 3 / 4,
+            child: entry.coverSource.isEmpty
+                ? Container(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.image_not_supported_outlined,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                : EntryCover(
+                    url: entry.coverSource,
+                    emptyIconSize: 32,
+                    placeholderColor: theme.colorScheme.surfaceContainerHighest,
+                  ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(entry.displayTitle, style: theme.textTheme.titleLarge),
+        if (entry.subtitle.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            entry.subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _InfoChip(icon: Icons.event_outlined, text: entry.airQuarterLabel),
+            if (entry.score > 0)
+              _InfoChip(
+                icon: Icons.star_outline,
+                text: '${entry.score.toStringAsFixed(1)} 分',
+              ),
+            if (entry.rank > 0)
+              _InfoChip(
+                icon: Icons.leaderboard_outlined,
+                text: 'Rank ${entry.rank}',
+              ),
+          ],
+        ),
+        if (entry.tags.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('标签', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in entry.tags.take(16))
+                Chip(
+                  label: Text(tag),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+            ],
+          ),
+        ],
+        // 简介放左栏最下方，超 7 行折叠。
+        if (entry.summary.trim().isNotEmpty) ...[
+          const SizedBox(height: 16),
+          TonalCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('简介', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                _ExpandableSummary(text: entry.summary),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 5),
+          Text(text, style: theme.textTheme.labelMedium),
+        ],
+      ),
+    );
+  }
+}
+
+/// 简介：超过 7 行折叠，右下角「展开 / 收起」。
+class _ExpandableSummary extends StatefulWidget {
+  const _ExpandableSummary({required this.text});
+
+  final String text;
+
+  @override
+  State<_ExpandableSummary> createState() => _ExpandableSummaryState();
+}
+
+class _ExpandableSummaryState extends State<_ExpandableSummary> {
+  static const int _maxLines = 7;
+
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final lineCount = painter.computeLineMetrics().length;
+        painter.dispose();
+        final truncatable = lineCount > _maxLines;
+        final collapsed = truncatable && !_expanded;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.text,
+              style: style,
+              maxLines: collapsed ? _maxLines : null,
+              overflow: collapsed ? TextOverflow.ellipsis : null,
+            ),
+            if (truncatable)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(_expanded ? '收起' : '展开'),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1434,13 +1593,21 @@ class _RightPane extends StatelessWidget {
                   ],
                 ),
               const SizedBox(height: 8),
-              Text('简评', style: theme.textTheme.labelLarge),
-              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Text('简评', style: theme.textTheme.labelLarge),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: onAddReview,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('添加简评'),
+                  ),
+                ],
+              ),
               _ReviewBubbles(
                 reviews: reviews,
                 expanded: reviewsExpanded,
                 onToggleExpanded: onToggleExpanded,
-                onAdd: onAddReview,
                 onDelete: onDeleteReview,
                 onEdit: onEditReview,
               ),
@@ -1504,7 +1671,6 @@ class _ReviewBubbles extends StatelessWidget {
     required this.reviews,
     required this.expanded,
     required this.onToggleExpanded,
-    required this.onAdd,
     required this.onDelete,
     required this.onEdit,
   });
@@ -1512,7 +1678,6 @@ class _ReviewBubbles extends StatelessWidget {
   final List<_ReviewDraft> reviews;
   final bool expanded;
   final VoidCallback onToggleExpanded;
-  final VoidCallback onAdd;
   final ValueChanged<_ReviewDraft> onDelete;
   final VoidCallback onEdit;
 
@@ -1542,10 +1707,6 @@ class _ReviewBubbles extends StatelessWidget {
               child: Text(expanded ? '收起 ↑' : '展开 ↓'),
             ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _AddBubbleButton(onPressed: onAdd),
-        ),
       ],
     );
   }
@@ -1628,7 +1789,7 @@ class _ReviewBubbleTile extends StatelessWidget {
             ),
           ],
         ),
-        // 气泡平时是只读文本：要改只能走右上角三点的「修改」，或刚点加号
+        // 气泡平时是只读文本：要改只能走右上角三点的「修改」，或刚点「添加简评」
         // 新增时自动进输入态。点气泡本身**不做任何事** —— 这是需求定的入口，
         // 别在外面再包一层可点击的 GestureDetector。
         Container(
@@ -1678,67 +1839,6 @@ class _ReviewBubbleTile extends StatelessWidget {
       ],
     );
   }
-}
-
-/// 虚线小方块 + 号，用自绘边框还原示意图里的「新增气泡」。
-class _AddBubbleButton extends StatelessWidget {
-  const _AddBubbleButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '新增简评',
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
-        child: CustomPaint(
-          painter: _DashedBorderPainter(color: colors.outline, radius: 8),
-          child: SizedBox(
-            width: 30,
-            height: 30,
-            child: Icon(Icons.add, size: 18, color: colors.primary),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-    const dash = 4.0;
-    const gap = 3.0;
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = (distance + dash).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), paint);
-        distance = next + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 class _UndoBar extends StatelessWidget {

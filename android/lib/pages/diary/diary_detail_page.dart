@@ -17,6 +17,7 @@ import 'package:acg_diary/pages/anime/anime_detail_page.dart';
 import 'package:acg_diary/pages/diary/diary_images.dart';
 import 'package:acg_diary/services/library/library_store.dart';
 import 'package:acg_diary/services/storage/app_paths.dart';
+import 'package:acg_diary/utils/image_decode.dart';
 import 'package:acg_diary/utils/kf_date.dart';
 
 /// 日记页：**一套排版，两种状态**。
@@ -960,14 +961,18 @@ class _EditImageTile extends StatelessWidget {
             type: MaterialType.transparency,
             child: InkWell(
               onTap: onTap,
-              child: Image.file(
-                File(path),
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => ColoredBox(
-                  color: colors.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: colors.onSurfaceVariant,
+              child: LayoutBuilder(
+                // 编辑格子边长一百出头，别按原图分辨率解码。
+                builder: (context, box) => Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  cacheWidth: imageDecodeWidth(context, box.maxWidth),
+                  errorBuilder: (context, error, stackTrace) => ColoredBox(
+                    color: colors.surfaceContainerHighest,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

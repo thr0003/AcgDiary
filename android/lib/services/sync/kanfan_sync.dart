@@ -14,6 +14,8 @@ import 'package:acg_diary/services/storage/app_paths.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/cover_paths.dart';
 import 'package:acg_diary/services/storage/storage.dart';
+import 'package:acg_diary/services/sync/sync_baseline.dart';
+import 'package:acg_diary/services/sync/sync_conflict_report.dart';
 import 'package:acg_diary/services/sync/sync_state.dart';
 import 'package:dio/dio.dart' show InterceptorsWrapper;
 import 'package:webdav_client/webdav_client.dart' as webdav;
@@ -57,12 +59,35 @@ class SyncConflict {
     required this.remoteCount,
     required this.remoteDevice,
     required this.remoteUpdatedAt,
+    this.hasBaseline = false,
+    this.localChanges = 0,
+    this.remoteChanges = 0,
+    this.clashCount = 0,
+    this.diffCount = 0,
   });
 
   final int localCount;
   final int remoteCount;
   final String remoteDevice;
   final int remoteUpdatedAt;
+
+  /// 比对时有没有「上次同步成功」的基线。
+  final bool hasBaseline;
+
+  /// 本机相对基线改过几条 = 还没上传的改动条数。
+  final int localChanges;
+
+  /// 云端相对基线改过几条。
+  final int remoteChanges;
+
+  /// 两边都改了、而且改在同一字段的条数。
+  final int clashCount;
+
+  /// 没有基线时的差异条数（只影响弹窗上那句话）。
+  final int diffCount;
+
+  /// 有没有算出来可展示的明细。
+  bool get hasDetail => hasBaseline ? localChanges + remoteChanges > 0 : diffCount > 0;
 }
 
 typedef SyncConflictResolver = Future<SyncConflictChoice> Function(
@@ -590,6 +615,7 @@ class KanfanSync {
 
       // 5. 两边都没动 → 一个字节都不传（这就是「连点两次不再白传」）。
       if (!localChanged && !remoteChanged) {
+        await _ensureBaseline(localMap, localHash, state);
         return const SyncReport(
           outcome: SyncOutcome.upToDate,
           message: '已是最新，没有需要同步的改动',
@@ -620,27 +646,89 @@ class KanfanSync {
       }
 
       // 8. 两边都改了：让用户决定。
+      //
+      // 弹窗上只有条数，看不出「到底改在哪儿」。所以**只在这一刻**把云端快照
+      // 读下来（选「以云端为准」时正好复用同一份，不会多下一次），再跟本机的
+      // **同步基线**（上次同步成功时存的内容）三方比一遍，写进本机的冲突记录，
+      // 供「设置 → 存储与日志 → 同步冲突记录」翻。
+      // 算不出来不算失败：同步该走还得走，只是明细入口里少了这一条。
+      //
+      // 只在**真要问用户**时才做（onConflict 非空）。启动自动同步（silent）
+      // 撞上冲突只会「这次先不同步」，没人会看明细；要是也记一条，每次开机
+      // 都多下一份快照、多一条一模一样的记录。
+      var conflictRemote = remoteMap;
+      SyncConflictReport? report;
+      if (onConflict != null) {
+        try {
+          conflictRemote ??= BackupService.parseMap(await _readSnapshot(client));
+          report = SyncConflictDiff.build(
+            localMap: localMap,
+            remoteMap: conflictRemote,
+            baseline: await _loadBaseline(state),
+            localDevice: state.deviceId,
+            remoteDevice: meta.device,
+            remoteUpdatedAt: meta.updatedAt,
+            localCount: localTotal,
+            remoteCount: meta.total,
+          );
+          await SyncConflictLog.append(report);
+          KazumiLogger().i(
+            'Sync: 冲突记录已写入 —— 本机未上传 ${report.localChanges} 条，'
+            '云端改动 ${report.remoteChanges} 条'
+            '${report.hasBaseline ? "" : "（无基线，只能比现值）"}',
+          );
+        } catch (e) {
+          KazumiLogger().w('Sync: 计算冲突差异失败（不影响本次同步）', error: e);
+          report = null;
+        }
+      }
       final conflict = SyncConflict(
         localCount: localTotal,
         remoteCount: meta.total,
         remoteDevice: meta.device,
         remoteUpdatedAt: meta.updatedAt,
+        hasBaseline: report?.hasBaseline ?? false,
+        localChanges: report?.localChanges ?? 0,
+        remoteChanges: report?.remoteChanges ?? 0,
+        clashCount: report?.clashCount ?? 0,
+        diffCount: report?.diffs.length ?? 0,
       );
       final choice =
           onConflict == null ? SyncConflictChoice.skip : await onConflict(conflict);
       switch (choice) {
         case SyncConflictChoice.cloud:
-          return await _replace(client, images, meta, state);
+          try {
+            final result = await _replace(
+              client,
+              images,
+              meta,
+              state,
+              cachedRemote: conflictRemote,
+            );
+            await _logConflictOutcome(report, choice, result: result);
+            return result;
+          } catch (e) {
+            await _logConflictOutcome(report, choice);
+            rethrow;
+          }
         case SyncConflictChoice.local:
-          return await _pushOrBlocked(
-            client,
-            images,
-            localMap,
-            localHash,
-            state,
-            meta,
-          );
+          try {
+            final result = await _pushOrBlocked(
+              client,
+              images,
+              localMap,
+              localHash,
+              state,
+              meta,
+            );
+            await _logConflictOutcome(report, choice, result: result);
+            return result;
+          } catch (e) {
+            await _logConflictOutcome(report, choice);
+            rethrow;
+          }
         case SyncConflictChoice.skip:
+          await _logConflictOutcome(report, choice);
           return const SyncReport(
             outcome: SyncOutcome.skipped,
             message: '云端和本地都有改动，本次先不同步',
@@ -695,6 +783,86 @@ class KanfanSync {
       '${drifted.isEmpty ? "(首次或无基线)" : drifted.join(",")}；'
       '云端${remoteChanged ? "同时也有改动" : "没改"}',
     );
+  }
+
+  /// 把用户这次的选择补到冲突记录上。
+  ///
+  /// 记录的是「怎么处理的」，不是「同步成功」：选完以云端为准之后又被限流，
+  /// 也要看得出来「当时选的是云端、但没做成」。
+  Future<void> _logConflictOutcome(
+    SyncConflictReport? report,
+    SyncConflictChoice choice, {
+    SyncReport? result,
+  }) async {
+    if (report == null) return;
+    final label = switch (choice) {
+      SyncConflictChoice.cloud => '以云端为准',
+      SyncConflictChoice.local => '以本地为准',
+      SyncConflictChoice.skip => '这次先不同步',
+    };
+    String outcome;
+    if (choice == SyncConflictChoice.skip) {
+      outcome = label;
+    } else if (result == null) {
+      outcome = '$label（同步失败，可重试）';
+    } else if (!result.isSuccess) {
+      outcome = '$label（未完成：${result.message}）';
+    } else {
+      outcome = '$label（已生效）';
+    }
+    await SyncConflictLog.setOutcome(report.at, outcome);
+  }
+
+  // ---------------------------------------------------------------- 基线
+
+  /// 读本机基线，并跟同步记录核对指纹。
+  ///
+  /// 对不上号就当没有（宁可只说「两边不同」，也不拿过期的基线去列出错的
+  /// 「本机未上传」）。正常情况下两者是同一时刻写下的，永远相等。
+  Future<SyncBaseline?> _loadBaseline(SyncState state) async {
+    final baseline = await SyncBaselineStore.load();
+    if (baseline == null) {
+      // 文件坏了 / 版本不认识：删掉，让下次同步成功后（含「已是最新」那条
+      // 的补写）重新生成一份，否则 `_ensureBaseline` 会一直被这个坏文件挡住。
+      if (await SyncBaselineStore.exists()) await SyncBaselineStore.clear();
+      return null;
+    }
+    if (baseline.hash == state.lastLocalHash) return baseline;
+    KazumiLogger().w(
+      'Sync: 基线指纹 ${baseline.hash} 与同步记录的 ${state.lastLocalHash} 不一致，'
+      '按无基线处理',
+    );
+    return null;
+  }
+
+  /// 同步成功后把本机现值存成基线（下次冲突时就靠它算「本机未上传」）。
+  ///
+  /// 一轮最多写一次 ~200 KB；失败只记日志 —— 没基线不影响同步，只是下次冲突
+  /// 退回「只能比现值」的旧口径。
+  Future<void> _saveBaseline(
+    Map<String, dynamic> map,
+    String hash,
+    SyncState state,
+  ) async {
+    try {
+      await SyncBaselineStore.save(map, hash: hash, device: state.deviceId);
+      KazumiLogger().i('Sync: 基线已更新（${SyncFingerprint.total(map)} 条）');
+    } catch (e) {
+      KazumiLogger().w('Sync: 保存基线失败（不影响同步）', error: e);
+    }
+  }
+
+  /// 什么都没变时补一次基线。
+  ///
+  /// 升级到这一版之后，若第一次同步就是「已是最新」，不走推送也不走替换，
+  /// 没这一步就永远不会有基线，下次一冲突还是只能比现值。
+  Future<void> _ensureBaseline(
+    Map<String, dynamic> map,
+    String hash,
+    SyncState state,
+  ) async {
+    if (await SyncBaselineStore.exists()) return;
+    await _saveBaseline(map, hash, state);
   }
 
   // ------------------------------------------------------------ 三个动作
@@ -773,6 +941,8 @@ class KanfanSync {
       remoteHash: hash,
       localModules: SyncFingerprint.moduleHashes(map),
     );
+    // 上传成功 = 两边都停在这份内容上，它就成了下次冲突时比对的基线。
+    await _saveBaseline(map, hash, state);
 
     // 快照上传成功之后才清孤儿，否则可能删掉远端还被引用的图。
     try {
@@ -875,11 +1045,14 @@ class KanfanSync {
     // 下次同步就会永远算作「本地有改动」，云端一改就升级成假冲突 —— 用户
     // 2026-12-05 在平板（拉完 559 条、什么都没改）上遇到的正是这个。
     final localAfter = BackupService.buildMap();
+    final localHashAfter = SyncFingerprint.hash(localAfter);
     await state.commit(
-      localHash: SyncFingerprint.hash(localAfter),
+      localHash: localHashAfter,
       remoteHash: effective.hash,
       localModules: SyncFingerprint.moduleHashes(localAfter),
     );
+    // 基线记的同样是「本机现在真正是什么」，不是云端文件的指纹 —— 理由同上。
+    await _saveBaseline(localAfter, localHashAfter, state);
     // 库被整个换掉了，页面手里的旧对象已经不存在。回首页这一步**交给页面**，
     // 放在结果弹窗关掉之后再做（见 [returnHome]）—— 否则 popUntil 会把刚
     // 弹出的结果框一起关掉，用户什么都看不到。

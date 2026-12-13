@@ -223,133 +223,148 @@ class _InfoPageState extends State<InfoPage>
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
     return Scaffold(
-      body: NestedScrollView(
-        headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
-          return <Widget>[
-            SliverOverlapAbsorber(
-              handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-              sliver: SliverAppBar.medium(
-                title: EmbeddedNativeControlArea(
-                  child: dtb.DragToMoveArea(
-                    child: Container(
-                      width: double.infinity,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        infoController.bangumiItem.nameCn == ''
-                            ? infoController.bangumiItem.name
-                            : infoController.bangumiItem.nameCn,
-                      ),
-                    ),
-                  ),
-                ),
-                automaticallyImplyLeading: false,
-                scrolledUnderElevation: 0.0,
-                leading: EmbeddedNativeControlArea(
-                  child: IconButton(
-                    onPressed: () {
-                      context.maybePop();
-                    },
-                    icon: Icon(Icons.arrow_back),
-                  ),
-                ),
-                actions: [
-                  if (innerBoxIsScrolled)
-                    EmbeddedNativeControlArea(
-                      child: CollectButton(
-                        bangumiItem: infoController.bangumiItem,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  EmbeddedNativeControlArea(
-                    child: InfoActionsMenu(
-                      bangumiItem: infoController.bangumiItem,
-                    ),
-                  ),
-                  if (isDesktop() && !showWindowButton)
-                    CloseButton(onPressed: () => windowManager.close()),
-                  SizedBox(width: 8),
-                ],
-                toolbarHeight: kToolbarHeight + topOffset,
-                stretch: true,
-                centerTitle: false,
-                expandedHeight:
-                    308 + kTextTabBarHeight + kToolbarHeight + topOffset,
-                collapsedHeight: kTextTabBarHeight +
-                    kToolbarHeight +
-                    MediaQuery.paddingOf(context).top +
-                    topOffset,
-                flexibleSpace: FlexibleSpaceBar(
-                  collapseMode: CollapseMode.pin,
-                  background: Observer(builder: (context) {
-                    final showBangumiInfoSkeleton =
-                        _isShowingBangumiInfoSkeleton;
-                    return Stack(
-                      children: [
-                        if (!showBangumiInfoSkeleton)
-                          Positioned.fill(
-                            bottom: kTextTabBarHeight,
-                            child: IgnorePointer(
-                              child: HeaderBlurBackground(
-                              imageUrl: infoController
-                                      .bangumiItem.images['large'] ??
-                                  '',
-                            ),
-                            ),
-                          ),
-                        SafeArea(
-                          bottom: false,
-                          child: EmbeddedNativeControlArea(
-                            child: Align(
-                              alignment: Alignment.topCenter,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                    16, kToolbarHeight, 16, 0),
-                                child: BangumiInfoCardV(
-                                  bangumiItem: infoController.bangumiItem,
-                                  isLoading: showBangumiInfoSkeleton,
-                                  showRating: showRating,
-                                ),
-                              ),
+      body: Stack(
+        children: [
+          // 整页沉浸背景：和数据库详情页同一套 —— 模糊封面铺满整页，
+          // 顶部压一层页面底色垫住状态栏 / 顶栏 / 页签，内容浮在上面。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Observer(builder: (context) {
+                return HeaderBlurBackground(
+                  imageUrl: infoController.bangumiItem.images['large'] ?? '',
+                  opacity: 0.32,
+                  fadeStart: 0.6,
+                  bottomFeatherHeight: 72,
+                  topScrimHeight: MediaQuery.paddingOf(context).top +
+                      kToolbarHeight +
+                      topOffset +
+                      kTextTabBarHeight,
+                );
+              }),
+            ),
+          ),
+          Positioned.fill(
+            child: NestedScrollView(
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+                return <Widget>[
+                  SliverOverlapAbsorber(
+                    handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                    sliver: SliverAppBar.medium(
+                      // 背景交给整页的模糊封面，顶栏自己透明。
+                      backgroundColor: Colors.transparent,
+                      title: EmbeddedNativeControlArea(
+                        child: dtb.DragToMoveArea(
+                          child: Container(
+                            width: double.infinity,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              infoController.bangumiItem.nameCn == ''
+                                  ? infoController.bangumiItem.name
+                                  : infoController.bangumiItem.nameCn,
                             ),
                           ),
                         ),
+                      ),
+                      automaticallyImplyLeading: false,
+                      scrolledUnderElevation: 0.0,
+                      leading: EmbeddedNativeControlArea(
+                        child: IconButton(
+                          onPressed: () {
+                            context.maybePop();
+                          },
+                          icon: Icon(Icons.arrow_back),
+                        ),
+                      ),
+                      actions: [
+                        if (innerBoxIsScrolled)
+                          EmbeddedNativeControlArea(
+                            child: CollectButton(
+                              bangumiItem: infoController.bangumiItem,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        EmbeddedNativeControlArea(
+                          child: InfoActionsMenu(
+                            bangumiItem: infoController.bangumiItem,
+                          ),
+                        ),
+                        if (isDesktop() && !showWindowButton)
+                          CloseButton(onPressed: () => windowManager.close()),
+                        SizedBox(width: 8),
                       ],
-                    );
-                  }),
-                ),
-                forceElevated: innerBoxIsScrolled,
-                bottom: TabBar(
-                  controller: infoTabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.center,
-                  dividerHeight: 0,
-                  tabs: _infoTabs.map((name) => Tab(text: name)).toList(),
-                ),
-              ),
+                      toolbarHeight: kToolbarHeight + topOffset,
+                      stretch: true,
+                      centerTitle: false,
+                      expandedHeight:
+                          308 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                      collapsedHeight: kTextTabBarHeight +
+                          kToolbarHeight +
+                          MediaQuery.paddingOf(context).top +
+                          topOffset,
+                      flexibleSpace: FlexibleSpaceBar(
+                        collapseMode: CollapseMode.pin,
+                        background: Observer(builder: (context) {
+                          final showBangumiInfoSkeleton =
+                              _isShowingBangumiInfoSkeleton;
+                          return Stack(
+                            children: [
+                              SafeArea(
+                                bottom: false,
+                                child: EmbeddedNativeControlArea(
+                                  child: Align(
+                                    alignment: Alignment.topCenter,
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, kToolbarHeight, 16, 0),
+                                      child: BangumiInfoCardV(
+                                        bangumiItem: infoController.bangumiItem,
+                                        isLoading: showBangumiInfoSkeleton,
+                                        showRating: showRating,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                      ),
+                      forceElevated: innerBoxIsScrolled,
+                      bottom: TabBar(
+                        controller: infoTabController,
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.center,
+                        dividerHeight: 0,
+                        tabs: _infoTabs.map((name) => Tab(text: name)).toList(),
+                      ),
+                    ),
+                  ),
+                ];
+              },
+              body: Observer(builder: (context) {
+                final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
+                return InfoTabView(
+                  tabController: infoTabController,
+                  bangumiItem: infoController.bangumiItem,
+                  charactersQueryTimeout: charactersQueryTimeout,
+                  charactersIsEmpty: charactersIsEmpty,
+                  staffQueryTimeout: staffQueryTimeout,
+                  staffIsEmpty: staffIsEmpty,
+                  loadCharacters: loadCharacters,
+                  loadStaff: loadStaff,
+                  characterList: infoController.characterList,
+                  staffList: infoController.staffList,
+                  relationList: infoController.relationList,
+                  relationsIsLoading: infoController.relationsIsLoading,
+                  relationsQueryTimeout: infoController.relationsQueryTimeout,
+                  relationsHasLoaded: infoController.relationsHasLoaded,
+                  loadRelations: loadRelations,
+                  isLoading: showBangumiInfoSkeleton,
+                );
+              }),
             ),
-          ];
-        },
-        body: Observer(builder: (context) {
-          final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
-          return InfoTabView(
-            tabController: infoTabController,
-            bangumiItem: infoController.bangumiItem,
-            charactersQueryTimeout: charactersQueryTimeout,
-            charactersIsEmpty: charactersIsEmpty,
-            staffQueryTimeout: staffQueryTimeout,
-            staffIsEmpty: staffIsEmpty,
-            loadCharacters: loadCharacters,
-            loadStaff: loadStaff,
-            characterList: infoController.characterList,
-            staffList: infoController.staffList,
-            relationList: infoController.relationList,
-            relationsIsLoading: infoController.relationsIsLoading,
-            relationsQueryTimeout: infoController.relationsQueryTimeout,
-            relationsHasLoaded: infoController.relationsHasLoaded,
-            loadRelations: loadRelations,
-            isLoading: showBangumiInfoSkeleton,
-          );
-        }),
+          ),
+        ],
       ),
     );
   }

@@ -7,6 +7,7 @@ import 'package:acg_diary/pages/settings/data_backup_page.dart';
 import 'package:acg_diary/pages/settings/interface_settings.dart';
 import 'package:acg_diary/pages/settings/settings_page.dart';
 import 'package:acg_diary/pages/settings/storage_settings.dart';
+import 'package:acg_diary/pages/settings/sync_conflict_page.dart';
 import 'package:acg_diary/pages/settings/displaymode_settings.dart';
 import 'package:acg_diary/pages/settings/theme_settings_page.dart';
 import 'package:acg_diary/pages/settings/webdav_sync_page.dart';
@@ -26,11 +27,12 @@ void _registerSettingsPanes(ModularContext sub) {
     )
     ..route('/data', child: (context, state) => const DataBackupPage())
     ..route('/sync', child: (context, state) => const WebDavSyncPage())
-    ..route(
-      '/storage',
-      child: (context, state) => const StorageSettingsPage(),
-    )
+    ..route('/storage', child: (context, state) => const StorageSettingsPage())
     ..route('/storage/logs', child: (context, state) => const LogsPage())
+    ..route(
+      '/storage/sync-conflicts',
+      child: (context, state) => const SyncConflictPage(),
+    )
     ..module(aboutModule);
 }
 

@@ -15,7 +15,6 @@ import 'package:acg_diary/modules/entry/anime_entry.dart';
 import 'package:acg_diary/modules/entry/anime_status.dart';
 import 'package:acg_diary/modules/entry/diary_entry.dart';
 import 'package:acg_diary/modules/entry/review_bubble.dart';
-import 'package:acg_diary/pages/anime/anime_pick_dialog.dart';
 import 'package:acg_diary/pages/diary/diary_editor_page.dart';
 import 'package:acg_diary/pages/plan/add_to_plan_dialog.dart';
 import 'package:acg_diary/request/apis/bangumi_api.dart';
@@ -60,8 +59,8 @@ class _ReviewDraft {
 
   /// 是否处于输入态。
   ///
-  /// 气泡平时是**只读文本**，只有点右上角三点的「修改」、或者刚点加号新增
-  /// 时才切成输入框并聚焦 —— 入口只有这两个，点气泡本身不进入编辑。
+  /// 气泡平时是**只读文本**，只有点右上角三点的「修改」、或者刚点「添加简评」
+  /// 新增时才切成输入框并聚焦 —— 入口只有这两个，点气泡本身不进入编辑。
   /// 一失焦（点别处、点另一条气泡）就自动退回只读态。
   final ValueNotifier<bool> editing = ValueNotifier(false);
 
@@ -113,7 +112,6 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
   /// 正在写库：防重入，并让自己的 notifyListeners 不再触发 reload。
   bool _saving = false;
   bool _commitQueued = false;
-  bool _remapping = false;
   bool _refreshingInfo = false;
   bool _reviewsExpanded = false;
 
@@ -802,106 +800,15 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
     await context.pushNamed('/info/', arguments: _toBangumiItem(entry));
   }
 
-  /// 重新映射：把这条档案绑到另一个 Bangumi 条目。
+  /// 刷新信息：按当前 `bangumiId` 重新从网络拉一次详情，覆盖客观字段。
   ///
-  /// 只替换客观字段，`key` 与「我的记录」都不动 —— 计划表、日记、备份
-  /// 全都按 key 引用，改 key 等于把那些引用全断开。
-  ///
-  /// 选中的就是当前这条自己时，等同于「重新拉取客观信息」：用来修
-  /// 封面空白、简介 / 日期缺失的空壳档案（典型是导入时只带了名字）。
-  Future<void> _remapAnime() async {
-    final entry = _entry;
-    if (entry == null || _remapping) return;
-    final pick = await showAnimePickDialog(
-      context,
-      title: '重新映射到番剧',
-      currentId: entry.bangumiId > 0 ? entry.bangumiId : null,
-      isAdded: (id) {
-        final exist = LibraryStore.instance.animeByBangumiId(id);
-        return exist != null && exist.key != entry.key;
-      },
-    );
-    if (pick == null || !mounted) return;
-    final item = pick.anime;
-    final sameTarget = item.id == entry.bangumiId;
-    final duplicate = LibraryStore.instance.animeByBangumiId(item.id);
-    if (duplicate != null && duplicate.key != entry.key) {
-      KazumiDialog.showToast(message: '《${duplicate.displayTitle}》已经在库里了');
-      return;
-    }
-
-    setState(() => _remapping = true);
-    // 搜索结果是精简条目，拉一次详情再写，避免简介 / 标签被清空。
-    var detail = item;
-    var fetchedOk = false;
-    final fetched = await BangumiApi.getBangumiInfoByID(item.id);
-    if (fetched != null) {
-      detail = fetched;
-      fetchedOk = true;
-    }
-    if (!mounted) return;
-    final newName = detail.nameCn.trim().isEmpty ? detail.name : detail.nameCn;
-    final newCover = detail.images['large'] ?? detail.images['common'] ?? '';
-    if (sameTarget && newCover.trim().isEmpty && entry.coverSource.isEmpty) {
-      setState(() => _remapping = false);
-      KazumiDialog.showToast(message: '没拉到封面，请检查网络后重试');
-      return;
-    }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(sameTarget ? '重新获取客观信息？' : '重新映射到番剧？'),
-        content: Text(
-          sameTarget
-              ? '「${entry.displayTitle}」的封面、简介、放送日期、评分、客观标签'
-                    '会从 Bangumi 重新拉取并覆盖当前为空/旧的值。\n\n'
-                    '状态、个人评分、日期、主观标签、简评都保留。'
-              : '「${entry.displayTitle}」→「$newName」\n\n'
-                    '客观信息（封面、简介、放送日期、评分、客观标签）会换成新的；'
-                    '状态、个人评分、日期、主观标签、简评都保留。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(sameTarget ? '重新获取' : '重新映射'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) {
-      setState(() => _remapping = false);
-      return;
-    }
-    final saved = await LibraryStore.instance.remapAnime(entry.key, detail);
-    if (!mounted) return;
-    setState(() => _remapping = false);
-    if (saved == null) {
-      KazumiDialog.showToast(message: '映射失败，这条档案已经不在了');
-      return;
-    }
-    if (!fetchedOk) {
-      KazumiDialog.showToast(message: '详情没拉全，已按搜索结果更新');
-      return;
-    }
-    KazumiDialog.showToast(
-      message: sameTarget ? '重新获取成功' : '已重新映射到《$newName》',
-    );
-  }
-
-  /// 重新获取：不选番，直接用当前 `bangumiId` 拉一次详情覆盖客观信息。
-  ///
-  /// 走 `remapAnime` 的同 ID 分支，空值不覆盖旧值、本地封面保留。
+  /// 只动客观信息（封面 / 简介 / 放送日期 / 评分 / 客观标签）；
+  /// 状态、个人评分、日期、主观标签、简评都保留，空值不覆盖旧值。
   Future<void> _refreshInfo() async {
     final entry = _entry;
     if (entry == null || _refreshingInfo) return;
     if (entry.bangumiId <= 0) {
-      KazumiDialog.showToast(
-        message: '这条没有 Bangumi ID，先用「重新映射到番剧」绑一部',
-      );
+      KazumiDialog.showToast(message: '这条没有 Bangumi ID，无法刷新');
       return;
     }
     setState(() => _refreshingInfo = true);
@@ -919,7 +826,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       KazumiDialog.showToast(message: '更新失败，这条档案已经不在了');
       return;
     }
-    KazumiDialog.showToast(message: '重新获取成功');
+    KazumiDialog.showToast(message: '已刷新');
   }
 
   BangumiItem _toBangumiItem(AnimeEntry entry) {
@@ -972,7 +879,7 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
       appBar: SysAppBar(
         backgroundColor: Colors.transparent,
         title: Text(entry.displayTitle, overflow: TextOverflow.ellipsis),
-        // 删除 / 跳转 / 重新映射 / 重新获取统一收进三点菜单，和安卓端一致。
+        // 删除 / 跳转 / 刷新信息统一收进三点菜单，和安卓端一致。
         actions: [
           KazumiMoreButton(
             tooltip: '更多操作',
@@ -980,17 +887,12 @@ class _AnimeDetailPageState extends State<AnimeDetailPage> {
             size: 48,
             menuChildren: [
               KazumiMenuItem(
-                label: '跳转到 Bangumi 详情页',
+                label: '跳转到详情页',
                 leadingIcon: const Icon(Icons.open_in_new_rounded, size: 18),
                 onPressed: entry.bangumiId > 0 ? _openBangumiInfo : null,
               ),
               KazumiMenuItem(
-                label: '重新映射到番剧',
-                leadingIcon: const Icon(Icons.sync_alt, size: 18),
-                onPressed: _remapAnime,
-              ),
-              KazumiMenuItem(
-                label: '重新获取番剧信息',
+                label: '刷新信息',
                 leadingIcon: const Icon(Icons.refresh, size: 18),
                 onPressed: _refreshInfo,
               ),
@@ -1559,13 +1461,21 @@ class _RightPane extends StatelessWidget {
                   ],
                 ),
               const SizedBox(height: 8),
-              Text('简评', style: theme.textTheme.labelLarge),
-              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Text('简评', style: theme.textTheme.labelLarge),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: onAddReview,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('添加简评'),
+                  ),
+                ],
+              ),
               _ReviewBubbles(
                 reviews: reviews,
                 expanded: reviewsExpanded,
                 onToggleExpanded: onToggleExpanded,
-                onAdd: onAddReview,
                 onDelete: onDeleteReview,
                 onEdit: onEditReview,
               ),
@@ -1629,7 +1539,6 @@ class _ReviewBubbles extends StatelessWidget {
     required this.reviews,
     required this.expanded,
     required this.onToggleExpanded,
-    required this.onAdd,
     required this.onDelete,
     required this.onEdit,
   });
@@ -1637,7 +1546,6 @@ class _ReviewBubbles extends StatelessWidget {
   final List<_ReviewDraft> reviews;
   final bool expanded;
   final VoidCallback onToggleExpanded;
-  final VoidCallback onAdd;
   final ValueChanged<_ReviewDraft> onDelete;
   final VoidCallback onEdit;
 
@@ -1667,10 +1575,6 @@ class _ReviewBubbles extends StatelessWidget {
               child: Text(expanded ? '收起 ↑' : '展开 ↓'),
             ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _AddBubbleButton(onPressed: onAdd),
-        ),
       ],
     );
   }
@@ -1753,7 +1657,7 @@ class _ReviewBubbleTile extends StatelessWidget {
             ),
           ],
         ),
-        // 气泡平时是只读文本：要改只能走右上角三点的「修改」，或刚点加号
+        // 气泡平时是只读文本：要改只能走右上角三点的「修改」，或刚点「添加简评」
         // 新增时自动进输入态。点气泡本身**不做任何事** —— 这是需求定的入口，
         // 别在外面再包一层可点击的 GestureDetector。
         Container(
@@ -1803,67 +1707,6 @@ class _ReviewBubbleTile extends StatelessWidget {
       ],
     );
   }
-}
-
-/// 虚线小方块 + 号，用自绘边框还原示意图里的「新增气泡」。
-class _AddBubbleButton extends StatelessWidget {
-  const _AddBubbleButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '新增简评',
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
-        child: CustomPaint(
-          painter: _DashedBorderPainter(color: colors.outline, radius: 8),
-          child: SizedBox(
-            width: 30,
-            height: 30,
-            child: Icon(Icons.add, size: 18, color: colors.primary),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-    const dash = 4.0;
-    const gap = 3.0;
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = (distance + dash).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), paint);
-        distance = next + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 class _UndoBar extends StatelessWidget {

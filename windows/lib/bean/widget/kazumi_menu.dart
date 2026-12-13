@@ -8,6 +8,20 @@ typedef KazumiMenuBuilder =
 /// 所以全站统一收到 12。
 const double kazumiMenuRadius = 12;
 
+/// 菜单顶边与入口按钮底边之间的竖直间距。
+///
+/// `MenuAnchor` 的 `alignment` 取的是「按钮的哪个点作为菜单左上角起点」：
+/// `topStart` / `topEnd` 取顶边，菜单会**盖住按钮**往下铺；`bottomStart` /
+/// `bottomEnd` 取底边，菜单才真正落在按钮下方。所以默认值必须配
+/// [kazumiMenuGap] 一起用，否则面板会紧贴按钮、看起来像同一条边。
+const double kazumiMenuGap = 4;
+
+/// 锚点（按钮）高度超过这个值时仍从**顶边**展开。
+///
+/// 档位行那种「整行色块当按钮」的锚点有 120 高，若从底边展开，菜单会离
+/// 点击位置一百多像素，小屏还会立刻触发翻转。这类超高锚点保留顶边展开。
+const double kazumiMenuTallAnchor = 48;
+
 /// 菜单项最小尺寸：一行放得下「四个字 + 18 图标」。
 const Size kazumiMenuItemMinSize = Size(144, 48);
 
@@ -25,9 +39,13 @@ const _menuItemStyle = ButtonStyle(
   visualDensity: VisualDensity.standard,
 );
 
-/// 菜单面板的统一外观：圆角 12、surfaceContainerHigh 底、elevation 3。
-/// 调用方传进来的 [MenuStyle] 优先，没写的字段由这里补。
+/// 菜单面板的统一外观：圆角 12、surfaceContainerHigh 底、elevation 3，
+/// 以及「顶边贴按钮底边」的默认对齐（`bottomStart`）。
+///
+/// 调用方传进来的 [MenuStyle] 优先，没写的字段由这里补 —— 所以要改用
+/// `topStart`（超高锚点）时，调用方显式传 alignment 就能盖掉这条默认。
 MenuStyle kazumiMenuStyle(BuildContext context) => MenuStyle(
+      alignment: AlignmentDirectional.bottomStart,
       backgroundColor: WidgetStatePropertyAll(
         Theme.of(context).colorScheme.surfaceContainerHigh,
       ),
@@ -50,6 +68,7 @@ class KazumiMenuButton extends StatelessWidget {
     this.crossAxisUnconstrained = true,
     this.onOpen,
     this.onClose,
+    this.alignmentOffset = const Offset(0, kazumiMenuGap),
     this.style,
   });
 
@@ -64,6 +83,14 @@ class KazumiMenuButton extends StatelessWidget {
   final bool crossAxisUnconstrained;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
+
+  /// 菜单相对按钮的像素偏移，默认竖直 +[kazumiMenuGap]。
+  ///
+  /// 与 [kazumiMenuStyle] 里的 `bottomStart` 配合，面板顶边正好落在按钮底边
+  /// 下方 4；下方空间不足被 `MenuAnchor` 翻到上方时，同一份 offset 会让面板
+  /// 底边离按钮上边 4，两边间距一致。改用顶边展开（超高锚点）的调用方传
+  /// [Offset.zero]。
+  final Offset alignmentOffset;
   final MenuStyle? style;
 
   @override
@@ -78,6 +105,7 @@ class KazumiMenuButton extends StatelessWidget {
         consumeOutsideTap: true,
         crossAxisUnconstrained: crossAxisUnconstrained,
         animated: animated && !MediaQuery.disableAnimationsOf(context),
+        alignmentOffset: alignmentOffset,
         onOpen: onOpen,
         onClose: onClose,
         style: (style ?? const MenuStyle()).merge(kazumiMenuStyle(context)),
@@ -135,8 +163,9 @@ class KazumiMoreButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(kazumiMoreButtonRadius);
     return KazumiMenuButton(
-      // 三点都在右侧，菜单右边缘贴按钮向下展开；默认左对齐会歪到左边去。
-      style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
+      // 三点都在右侧：菜单右边缘贴按钮，且从**按钮底边下方**展开（bottomEnd）。
+      // 横向仍要显式定成 End —— 默认的 Start 会把宽菜单顶出屏幕右边。
+      style: const MenuStyle(alignment: AlignmentDirectional.bottomEnd),
       menuChildren: menuChildren,
       builder: (context, toggle) => Tooltip(
         message: tooltip,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'package:acg_diary/bean/appbar/sys_app_bar.dart';
 
@@ -26,6 +27,7 @@ class ScrollShrinkScaffold extends StatefulWidget {
     this.maxToolbarHeight = 72,
     this.minToolbarHeight = 48,
     this.needTopOffset = false,
+    this.initialScrollPixels = 0,
   });
 
   final Widget title;
@@ -45,6 +47,12 @@ class ScrollShrinkScaffold extends StatefulWidget {
 
   final bool needTopOffset;
 
+  /// 页面重建时已经带着的滚动位移（日记页把位置接回来了）。
+  ///
+  /// 不传 = 0。传了就按它算顶栏的**初始**高度：否则第一帧总是全高的 72，
+  /// 等 `ScrollMetricsNotification` 报上来才收成 48，看着像闪了一下。
+  final double initialScrollPixels;
+
   @override
   State<ScrollShrinkScaffold> createState() => _ScrollShrinkScaffoldState();
 }
@@ -52,8 +60,9 @@ class ScrollShrinkScaffold extends StatefulWidget {
 class _ScrollShrinkScaffoldState extends State<ScrollShrinkScaffold> {
   /// 当前顶栏高度。滚动时每帧都在变，用 ValueNotifier 让重建只发生在
   /// 这一个 builder 里（不 setState，避免整页跟着刷）。
-  late final ValueNotifier<double> _height =
-      ValueNotifier(widget.maxToolbarHeight);
+  late final ValueNotifier<double> _height = ValueNotifier(
+    _heightFor(widget.initialScrollPixels),
+  );
 
   @override
   void dispose() {
@@ -73,19 +82,52 @@ class _ScrollShrinkScaffoldState extends State<ScrollShrinkScaffold> {
   void _applyPixels(double pixels) {
     final next = _heightFor(pixels);
     // 半像素内不动：滚动一次通常变好几像素，这里只是防抖。
-    if ((next - _height.value).abs() >= 0.5) _height.value = next;
+    if ((next - _height.value).abs() < 0.5) return;
+    // 排版阶段就改会让 ValueListenableBuilder 在 build 树里 setState
+    // （`ScrollMetricsNotification` 是 `applyContentDimensions` 里发出来的，
+    // 页面带着滚动位置重建时必现）。推到这一帧之后再改。
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyPixels(pixels);
+      });
+      return;
+    }
+    _height.value = next;
   }
+
+  /// 这条通知是不是「页面主滚动」发出来的。
+  ///
+  /// 只判 `depth == 0` 不够：菜单面板（`MenuAnchor` 里的 `SingleChildScrollView`）
+  /// 和输入框自己的滚动条都挂在同一个 `NotificationListener` 下面，也是 depth 0。
+  /// 它们一出现就报一条 `pixels = 0` 的 metrics 通知 —— 吃进来顶栏当场弹回全高，
+  /// 再被主列表的下一条通知按回去，看起来就是「滚动后点按钮，整页往下闪一下」。
+  /// 所以再卡两道：必须是竖直方向，而且真的能滚（`maxScrollExtent > 0`）。
+  /// 没内容可滚的滚动条报的 0 没有意义，不能拿它决定顶栏高度。
+  bool _isPageScroll(ScrollMetrics metrics, int depth) =>
+      depth == 0 &&
+      metrics.axis == Axis.vertical &&
+      metrics.maxScrollExtent > 0;
 
   bool _onScroll(ScrollNotification notification) {
     // depth 0 才是页面主滚动：页内的横向滚动、嵌套小列表都不算。
-    if (notification.depth == 0) _applyPixels(notification.metrics.pixels);
+    if (_isPageScroll(notification.metrics, notification.depth)) {
+      _applyPixels(notification.metrics.pixels);
+    }
     return false;
   }
 
   /// 首帧 / 换 tab 回来时，Scrollable 会先发一次 metrics 通知；
   /// 靠它把「已经滚到一半」的页面直接摆正，不会先亮一帧全高的栏。
+  ///
+  /// 只认 `pixels > 0`：真正「已经滚到一半」不可能是 0；报 0 的都是刚被插进
+  /// 树的滚动条（菜单面板、输入框内部那个），按 0 算等于把顶栏弹回全高。
+  /// 回到顶端要恢复全高这件事由 `jumpTo(0)` 的 [ScrollNotification] 负责。
   bool _onMetrics(ScrollMetricsNotification notification) {
-    if (notification.depth == 0) _applyPixels(notification.metrics.pixels);
+    if (_isPageScroll(notification.metrics, notification.depth) &&
+        notification.metrics.pixels > 0) {
+      _applyPixels(notification.metrics.pixels);
+    }
     return false;
   }
 

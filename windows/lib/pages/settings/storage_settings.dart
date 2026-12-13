@@ -11,6 +11,7 @@ import 'package:acg_diary/services/storage/app_paths.dart';
 import 'package:acg_diary/services/storage/app_settings.dart';
 import 'package:acg_diary/services/storage/image_cache_service.dart';
 import 'package:acg_diary/services/storage/storage.dart';
+import 'package:acg_diary/services/sync/sync_conflict_report.dart';
 
 class StorageSettingsPage extends StatefulWidget {
   const StorageSettingsPage({super.key});
@@ -20,16 +21,22 @@ class StorageSettingsPage extends StatefulWidget {
 }
 
 class _StorageSettingsPageState extends State<StorageSettingsPage> {
-  /// 第三次确认要手打这句话，打不全就不让删。
-  static const _wipeKeyword = '删除全部数据';
+  /// 第三次确认要手打这句英文，打不对就不让删（大小写不敏感）。
+  static const _wipeKeyword = 'delete';
 
   final _cache = ImageCacheService();
   late Future<int> _cacheSize = _cache.sizeInBytes();
+
+  /// 有几条同步冲突记录。只用来写入口的副标题，点进去才真正读全量。
+  late Future<int> _conflictCount = _loadConflictCount();
   bool _clearing = false;
   bool _wiping = false;
   late bool _localSave = GStorage.getSetting(AppSettings.libraryImageLocalSave);
 
   void _refreshSize() => setState(() => _cacheSize = _cache.sizeInBytes());
+
+  Future<int> _loadConflictCount() async =>
+      (await SyncConflictLog.load()).length;
 
   void _message(String message) {
     KazumiDialog.showToast(context: context, message: message);
@@ -185,7 +192,8 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
       clickMaskDismiss: false,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final matched = controller.text.trim() == _wipeKeyword;
+          final matched =
+              controller.text.trim().toLowerCase() == _wipeKeyword;
           return AlertDialog(
             icon: Icon(
               Icons.delete_forever_rounded,
@@ -198,12 +206,15 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('请输入「删除全部数据」六个字以确认，删除后无法撤销。'),
+                  const Text('请输入 delete（英文，不区分大小写）以确认，删除后无法撤销。'),
                   const SizedBox(height: 12),
                   TextField(
                     controller: controller,
                     autofocus: true,
-                    decoration: const InputDecoration(hintText: '删除全部数据'),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.none,
+                    decoration: const InputDecoration(hintText: 'delete'),
                     onChanged: (_) => setDialogState(() {}),
                     onSubmitted: (_) {
                       if (matched) Navigator.of(context).pop(true);
@@ -315,6 +326,33 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
                   onPressed: (_) => context.pushNamed(
                     settingsPanePath(context, '/storage/logs'),
                   ),
+                ),
+                SettingsTile(
+                  leading: Icons.sync_problem_rounded,
+                  title: const Text('同步冲突记录'),
+                  description: FutureBuilder<int>(
+                    future: _conflictCount,
+                    builder: (context, snapshot) {
+                      final count = snapshot.data;
+                      if (count == null ||
+                          snapshot.connectionState != ConnectionState.done) {
+                        return const Text('正在读取…');
+                      }
+                      if (count == 0) {
+                        return const Text('没有冲突记录');
+                      }
+                      return Text('最近 $count 次冲突 · 点开看本机哪些改动没上传');
+                    },
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onPressed: (_) async {
+                    await context.pushNamed(
+                      settingsPanePath(context, '/storage/sync-conflicts'),
+                    );
+                    if (!mounted) return;
+                    // 回来时可能刚清空过，副标题要跟着变。
+                    setState(() => _conflictCount = _loadConflictCount());
+                  },
                 ),
               ],
             ),
