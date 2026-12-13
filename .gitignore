@@ -1,0 +1,27 @@
+# Flutter / Dart 构建产物
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/*.iml
+**/.idea/
+**/*.log
+
+# Android
+**/.gradle/
+**/android/local.properties
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+**/.cxx/
+
+# Flutter Windows 引擎缓存（构建时自动重新下载）
+**/windows/flutter/ephemeral/
+
+# 本机启动脚本（写死了本机路径，不入库）
+/run-windows.bat
+/run-android.bat
+
+# 系统
+.DS_Store
+Thumbs.db
